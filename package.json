@@ -1,0 +1,35 @@
+{
+  "name": "auctionreport",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "check-types": "turbo run check-types",
+    "dev:web": "turbo run dev -F web --",
+    "env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
+    "postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@auctionreport/config": "*",
+    "@types/node": "^26.6.6",
+    "turbo": "^2.11.11",
+    "typescript": "^6.0.3",
+    "varlock": "1.25.0"
+  },
+  "overrides": {
+    "@next/env": "npm:@varlock/nextjs-integration@2.0.1"
+  },
+  "packageManager": "npm@12.2.3",
+  "allowScripts": {
+    "esbuild": true,
+    "sharp": true
+  }
+}
