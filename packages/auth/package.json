@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@auctionreport/db": "*",
+    "@better-auth/mongo-adapter": "1.7.29",
     "better-auth": "1.7.29",
     "zod": "^4.6.7"
   },

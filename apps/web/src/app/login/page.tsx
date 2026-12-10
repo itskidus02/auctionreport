@@ -1,16 +1,33 @@
-"use client";
+import type { Route } from "next";
+import { redirect } from "next/navigation";
 
-import { useState } from "react";
+import { safeRedirectPath } from "@/lib/safe-redirect";
+import { getServerSession } from "@/lib/session";
 
-import SignInForm from "@/components/sign-in-form";
-import SignUpForm from "@/components/sign-up-form";
+import LoginClient from "./login-client";
 
-export default function LoginPage() {
-  const [showSignIn, setShowSignIn] = useState(false);
+type LoginSearchParams = {
+  next?: string | string[];
+  error?: string | string[];
+};
 
-  return showSignIn ? (
-    <SignInForm onSwitchToSignUp={() => setShowSignIn(false)} />
-  ) : (
-    <SignUpForm onSwitchToSignIn={() => setShowSignIn(true)} />
-  );
+function firstValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<LoginSearchParams>;
+}) {
+  const params = await searchParams;
+  const nextPath = safeRedirectPath(firstValue(params.next));
+  const error = firstValue(params.error);
+
+  const session = await getServerSession();
+  if (session?.user) {
+    redirect(nextPath as Route);
+  }
+
+  return <LoginClient nextPath={nextPath} error={error} />;
 }

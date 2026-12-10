@@ -37,6 +37,23 @@ npm run dev
 
 Open [http://localhost:3001](http://localhost:3001) in your browser to see the fullstack application.
 
+## Authentication Setup
+
+Authentication uses **Better Auth + Google OAuth + MongoDB Atlas**. Email/password
+auth is disabled, and only Google accounts with a verified email are accepted.
+See [docs/AUTH.md](docs/AUTH.md) for the full Google Cloud Console, Atlas,
+security, and verification checklist.
+
+Quick start:
+
+1. Copy `apps/web/.env.example` to `apps/web/.env`.
+2. Set `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`, and `DATABASE_URL`.
+3. In Google Cloud Console, add the redirect URI
+   `http://localhost:3001/api/auth/callback/google` for development and
+   `https://<domain>/api/auth/callback/google` for production.
+4. Run `npm run dev`.
+
 ## UI Customization
 
 React web apps in this stack share shadcn/ui primitives through `packages/ui`.

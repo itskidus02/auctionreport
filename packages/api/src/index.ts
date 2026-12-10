@@ -2,7 +2,22 @@ import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
 
-export const t = initTRPC.context<Context>().create();
+export const t = initTRPC.context<Context>().create({
+  errorFormatter({ shape, error }) {
+    // Never return internal stack traces. Internal error messages are also
+    // replaced with a generic message so database/provider details cannot
+    // reach clients.
+    return {
+      ...shape,
+      message:
+        error.code === "INTERNAL_SERVER_ERROR" ? "Internal server error" : shape.message,
+      data: {
+        ...shape.data,
+        stack: undefined,
+      },
+    };
+  },
+});
 
 export const router = t.router;
 
@@ -13,7 +28,6 @@ export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
     throw new TRPCError({
       code: "UNAUTHORIZED",
       message: "Authentication required",
-      cause: "No session",
     });
   }
   return next({
