@@ -1,15 +1,17 @@
+import type { Metadata } from "next";
+
 import { requireServerSession } from "@/lib/session";
 
-import Dashboard from "./dashboard";
+import { DashboardContent } from "./dashboard-content";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+};
 
 export default async function DashboardPage() {
-  const session = await requireServerSession();
+  // Authoritative server-side guard. The proxy check is only an optimistic
+  // UX shortcut; this is the real authorization boundary.
+  await requireServerSession();
 
-  return (
-    <div>
-      <h1>Dashboard</h1>
-      <p>Welcome {session.user.name}</p>
-      <Dashboard session={session} />
-    </div>
-  );
+  return <DashboardContent />;
 }

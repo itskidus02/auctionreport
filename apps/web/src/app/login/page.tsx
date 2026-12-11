@@ -1,10 +1,14 @@
-import type { Route } from "next";
+import type { Metadata, Route } from "next";
 import { redirect } from "next/navigation";
 
 import { safeRedirectPath } from "@/lib/safe-redirect";
 import { getServerSession } from "@/lib/session";
 
 import LoginClient from "./login-client";
+
+export const metadata: Metadata = {
+  title: "Sign in",
+};
 
 type LoginSearchParams = {
   next?: string | string[];
