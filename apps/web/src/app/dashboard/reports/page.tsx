@@ -4,6 +4,7 @@ import { Check, FileText, LockKeyhole, Minus } from "lucide-react";
 import type { Metadata } from "next";
 
 import { requireServerSession } from "@/lib/session";
+import { ReportsManager } from "./reports-manager";
 import { db } from "@/services";
 
 export const metadata: Metadata = {
@@ -86,19 +87,8 @@ export default async function ReportsPage() {
           })}
         </div>
 
-        <section className="mt-6 rounded-2xl border border-border bg-card">
-          {canRead ? (
-            <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-              <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <FileText aria-hidden="true" className="size-6" />
-              </span>
-              <h2 className="mt-4 text-title-xs font-semibold text-foreground">No reports yet</h2>
-              <p className="mt-2 max-w-sm text-body-s text-muted-foreground">
-                Reports created for your auctions will appear here. There is nothing to review
-                right now.
-              </p>
-            </div>
-          ) : (
+        <section className="mt-6 rounded-2xl border border-border bg-card p-6">
+          {canRead ? <ReportsManager canCreate={access.permissions.create} canRead={canRead} canUpdate={access.permissions.update} canDelete={access.permissions.delete} /> : (
             <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
               <span className="flex size-12 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
                 <LockKeyhole aria-hidden="true" className="size-6" />

@@ -1,4 +1,5 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
+import { batchesRouter } from "./batches";
 import { productOwnersRouter } from "./product-owners";
 import { usersRouter } from "./users";
 
@@ -14,5 +15,6 @@ export const appRouter = router({
   }),
   users: usersRouter,
   productOwners: productOwnersRouter,
+  batches: batchesRouter,
 });
 export type AppRouter = typeof appRouter;
