@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
 
 import "../index.css";
-import Footer from "@/components/footer";
+import ConditionalFooter from "@/components/conditional-footer";
 import Header from "@/components/header";
 import Providers from "@/components/providers";
 
@@ -33,7 +33,7 @@ export default function RootLayout({
           <div className="flex min-h-svh flex-col">
             <Header />
             <div className="flex flex-1 flex-col">{children}</div>
-            <Footer />
+            <ConditionalFooter />
           </div>
         </Providers>
       </body>
