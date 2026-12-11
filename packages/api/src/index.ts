@@ -37,3 +37,23 @@ export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
     },
   });
 });
+
+/**
+ * Server-side admin boundary. The Users screen is also guarded on the page, but
+ * every mutation must independently verify that the caller is an admin.
+ */
+export const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (!ctx.access?.isAdmin) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Admin access required",
+    });
+  }
+
+  return next({
+    ctx: {
+      ...ctx,
+      access: ctx.access,
+    },
+  });
+});

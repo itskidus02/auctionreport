@@ -34,7 +34,8 @@ export default function Header() {
 
           <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
             {links.map(({ href, label }) => {
-              const isActive = pathname === href;
+              const isActive =
+                pathname === href || (href === "/dashboard" && pathname.startsWith("/dashboard/"));
 
               return (
                 <Link

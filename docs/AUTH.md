@@ -29,6 +29,7 @@ Required variables:
 | `GOOGLE_CLIENT_ID` | Yes | From Google Cloud Console |
 | `GOOGLE_CLIENT_SECRET` | Yes | From Google Cloud Console |
 | `DATABASE_URL` | Yes | MongoDB Atlas connection string |
+| `ADMIN_EMAILS` | No | Comma-separated Google emails that always have admin access. Used to bootstrap the first administrator. |
 
 Generate a secret:
 
@@ -39,6 +40,26 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 The app validates these values at startup and throws a clear error if a
 variable is missing, `BETTER_AUTH_URL` is not a bare origin, the secret is too
 short, or production uses plain HTTP.
+
+### Permissions
+
+Access uses standard CRUD permissions: **Create**, **Read**, **Update**, and
+**Delete**. Each user gets an `Is Admin` toggle and independent CRUD settings,
+managed from **Dashboard → Users** by an existing administrator.
+
+- Admins automatically receive all four permissions.
+- Non-admins only receive the CRUD permissions explicitly assigned to them.
+- New accounts start with no permissions and see only
+  `Contact developer For permissions` until an admin grants access.
+- Settings are stored in the `userPermission` collection keyed by the user id.
+  Better Auth's own `user` collection is not modified.
+- Every read and mutation is re-checked on the server. The sidebar and page
+  guards are a convenience layer, not the security boundary.
+
+To create the first administrator, set `ADMIN_EMAILS` to that Google account's
+email (comma-separate multiple addresses) and sign in with Google. Environment
+admins cannot be demoted from the Users screen, and administrators cannot remove
+their own admin access.
 
 ## 3. Google Cloud Console checklist
 
