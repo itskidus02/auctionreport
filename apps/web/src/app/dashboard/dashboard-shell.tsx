@@ -3,7 +3,7 @@
 import type { UserAccess } from "@auctionreport/api/permissions";
 import { Button } from "@auctionreport/ui/components/button";
 import { cn } from "@auctionreport/ui/lib/utils";
-import { FileText, Menu, ShieldCheck, Users, X } from "lucide-react";
+import { Building2, FileText, Menu, ShieldCheck, Users, X } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -36,6 +36,7 @@ function initialsFor(name?: string | null, email?: string | null) {
 function getNavLinks(access: UserAccess): NavLink[] {
   const links: NavLink[] = [
     { href: "/dashboard/reports", label: "Reports", icon: FileText },
+    { href: "/dashboard/product-owners", label: "Product Owners", icon: Building2 },
   ];
 
   if (access.isAdmin) {

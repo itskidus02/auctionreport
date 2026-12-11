@@ -1,6 +1,7 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 
 import type { Context } from "./context";
+import type { PermissionKey } from "./permissions";
 
 export const t = initTRPC.context<Context>().create({
   errorFormatter({ shape, error }) {
@@ -57,3 +58,25 @@ export const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
     },
   });
 });
+
+/**
+ * Server-side CRUD boundary. Every endpoint that reads or writes workspace data
+ * declares the exact permission it needs instead of trusting the UI.
+ */
+export function permissionProcedure(permission: PermissionKey) {
+  return protectedProcedure.use(({ ctx, next }) => {
+    if (!ctx.access?.permissions[permission]) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: `${permission} permission required`,
+      });
+    }
+
+    return next({
+      ctx: {
+        ...ctx,
+        access: ctx.access,
+      },
+    });
+  });
+}
