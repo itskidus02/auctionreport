@@ -12,10 +12,10 @@ export const metadata: Metadata = {
 };
 
 const PERMISSION_COPY = {
-  create: { label: "Create", description: "Add new reports" },
-  read: { label: "Read", description: "View reports" },
-  update: { label: "Update", description: "Edit existing reports" },
-  delete: { label: "Delete", description: "Remove reports" },
+  create: { label: "Create", description: "Add new batches" },
+  read: { label: "Read", description: "View batches" },
+  update: { label: "Update", description: "Edit existing batches" },
+  delete: { label: "Delete", description: "Remove batches" },
 } as const;
 
 export default async function ReportsPage() {
@@ -33,7 +33,7 @@ export default async function ReportsPage() {
 
   return (
     <main className="flex-1 bg-secondary/50">
-      <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
+      <div className="mx-auto w-full max-w-[96rem] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-eyebrow-m font-semibold tracking-[0.16em] text-primary uppercase">
@@ -43,8 +43,8 @@ export default async function ReportsPage() {
               Reports
             </h1>
             <p className="mt-2 max-w-2xl text-body-m text-muted-foreground">
-              Auction reports live here. The actions available to you follow the CRUD
-              permissions assigned to your account.
+              Auction batches live here. Pick a product owner, review the metrics, and manage
+              batches within the CRUD permissions assigned to your account.
             </p>
           </div>
 

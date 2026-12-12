@@ -2,66 +2,146 @@ import { TRPCError } from "@trpc/server";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 
+import {
+  BATCHES_COLLECTION,
+  BATCH_STATUSES,
+  LOT_BREAKDOWN_ERROR,
+  sumLotBreakdown,
+  type BatchListItem,
+  type BatchStatus,
+} from "../batches";
 import { permissionProcedure, router } from "../index";
+import { PRODUCT_OWNER_COLLECTION } from "../product-owners";
 
-export const BATCHES_COLLECTION = "batch";
-
-export type BatchListItem = {
-  id: string;
-  productOwnerId: string;
+type BatchDocument = {
+  _id: ObjectId;
+  productOwnerId: ObjectId;
   name: string;
   totalLots: number;
   lotsWithoutBidder: number;
   rejectedLots: number;
   approvedLots: number;
   totalRevenue: number;
-  status: "open" | "closed";
-  createdAt: string;
+  status: BatchStatus;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
-const input = z.object({
-  productOwnerId: z.string().min(1),
-  name: z.string().trim().min(1).max(120),
+const metrics = {
+  name: z.string().trim().min(1, "Batch name is required").max(120),
   totalLots: z.number().int().min(0),
   lotsWithoutBidder: z.number().int().min(0),
   rejectedLots: z.number().int().min(0),
   approvedLots: z.number().int().min(0),
   totalRevenue: z.number().min(0),
-  status: z.enum(["open", "closed"]).default("open"),
+  status: z.enum(BATCH_STATUSES),
+};
+
+const createInput = z.object({
+  productOwnerId: z.string().min(1, "Product owner is required"),
+  ...metrics,
+  status: metrics.status.default("open"),
 });
+
+const updateInput = z
+  .object({
+    id: z.string().min(1),
+  })
+  .merge(z.object(metrics).partial());
+
+function toObjectId(value: string, label: string) {
+  if (!ObjectId.isValid(value)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `${label} is invalid`,
+    });
+  }
+
+  return new ObjectId(value);
+}
+
+/**
+ * Approved + rejected + no bidder must account for every lot exactly once.
+ * Enforced on the server so the invariant holds even if the UI is bypassed.
+ */
+function assertLotBreakdown(counts: {
+  totalLots: number;
+  approvedLots: number;
+  rejectedLots: number;
+  lotsWithoutBidder: number;
+}) {
+  if (sumLotBreakdown(counts) !== counts.totalLots) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: LOT_BREAKDOWN_ERROR,
+    });
+  }
+}
 
 export const batchesRouter = router({
   list: permissionProcedure("read")
-    .input(z.object({ productOwnerId: z.string().optional() }).optional())
+    .input(
+      z
+        .object({
+          productOwnerId: z.string().optional(),
+          status: z.enum(BATCH_STATUSES).optional(),
+        })
+        .optional(),
+    )
     .query(async ({ ctx, input }): Promise<BatchListItem[]> => {
-      const filter = input?.productOwnerId
-        ? { productOwnerId: new ObjectId(input.productOwnerId) }
-        : {};
-      const docs = await ctx.db
-        .collection<any>(BATCHES_COLLECTION)
+      const filter: Record<string, unknown> = {};
+
+      if (input?.productOwnerId) {
+        filter.productOwnerId = toObjectId(input.productOwnerId, "Product owner");
+      }
+
+      if (input?.status) {
+        filter.status = input.status;
+      }
+
+      const documents = await ctx.db
+        .collection<BatchDocument>(BATCHES_COLLECTION)
         .find(filter)
         .sort({ createdAt: -1, _id: -1 })
         .toArray();
-      return docs.map((d) => ({
-        id: String(d._id),
-        productOwnerId: String(d.productOwnerId),
-        name: d.name,
-        totalLots: d.totalLots,
-        lotsWithoutBidder: d.lotsWithoutBidder,
-        rejectedLots: d.rejectedLots,
-        approvedLots: d.approvedLots,
-        totalRevenue: d.totalRevenue,
-        status: d.status ?? "open",
-        createdAt: d.createdAt.toISOString(),
+
+      return documents.map((document) => ({
+        id: String(document._id),
+        productOwnerId: String(document.productOwnerId),
+        name: document.name,
+        totalLots: document.totalLots,
+        lotsWithoutBidder: document.lotsWithoutBidder,
+        rejectedLots: document.rejectedLots,
+        approvedLots: document.approvedLots,
+        totalRevenue: document.totalRevenue,
+        status: document.status ?? "open",
+        createdAt: document.createdAt.toISOString(),
       }));
     }),
 
   create: permissionProcedure("create")
-    .input(input)
+    .input(createInput)
     .mutation(async ({ ctx, input }) => {
+      const productOwnerId = toObjectId(input.productOwnerId, "Product owner");
+
+      // Batches always belong to an existing owner, even if the UI is bypassed.
+      const owner = await ctx.db
+        .collection(PRODUCT_OWNER_COLLECTION)
+        .findOne({ _id: productOwnerId }, { projection: { _id: 1 } });
+
+      if (!owner) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Product owner not found",
+        });
+      }
+
+      assertLotBreakdown(input);
+
       const now = new Date();
       const result = await ctx.db.collection(BATCHES_COLLECTION).insertOne({
-        productOwnerId: new ObjectId(input.productOwnerId),
+        productOwnerId,
         name: input.name.trim(),
         totalLots: input.totalLots,
         lotsWithoutBidder: input.lotsWithoutBidder,
@@ -73,24 +153,56 @@ export const batchesRouter = router({
         createdAt: now,
         updatedAt: now,
       });
+
       return { id: String(result.insertedId) };
     }),
 
   update: permissionProcedure("update")
-    .input(z.object({ id: z.string() }).merge(input.partial().omit({ productOwnerId: true })))
+    .input(updateInput)
     .mutation(async ({ ctx, input }) => {
       const { id, ...rest } = input;
+      const batchId = toObjectId(id, "Batch");
+      const existing = await ctx.db
+        .collection<BatchDocument>(BATCHES_COLLECTION)
+        .findOne({ _id: batchId });
+
+      if (!existing) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Batch not found" });
+      }
+
+      // A partial update still has to leave the stored document consistent.
+      const touchesLots = (
+        ["totalLots", "approvedLots", "rejectedLots", "lotsWithoutBidder"] as const
+      ).some((key) => rest[key] !== undefined);
+
+      if (touchesLots) {
+        assertLotBreakdown({
+          totalLots: rest.totalLots ?? existing.totalLots,
+          approvedLots: rest.approvedLots ?? existing.approvedLots,
+          rejectedLots: rest.rejectedLots ?? existing.rejectedLots,
+          lotsWithoutBidder: rest.lotsWithoutBidder ?? existing.lotsWithoutBidder,
+        });
+      }
+
       await ctx.db.collection(BATCHES_COLLECTION).updateOne(
-        { _id: new ObjectId(id) },
+        { _id: batchId },
         { $set: { ...rest, updatedAt: new Date() } },
       );
+
       return { ok: true };
     }),
 
   delete: permissionProcedure("delete")
-    .input(z.object({ id: z.string() }))
+    .input(z.object({ id: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.collection(BATCHES_COLLECTION).deleteOne({ _id: new ObjectId(input.id) });
+      const result = await ctx.db
+        .collection(BATCHES_COLLECTION)
+        .deleteOne({ _id: toObjectId(input.id, "Batch") });
+
+      if (result.deletedCount === 0) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Batch not found" });
+      }
+
       return { ok: true };
     }),
 });

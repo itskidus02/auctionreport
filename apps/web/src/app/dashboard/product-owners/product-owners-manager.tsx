@@ -347,7 +347,7 @@ function ProductOwnerCard({ owner }: { owner: ProductOwnerListItem }) {
 
 function LoadingCards() {
   return (
-    <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {Array.from({ length: 3 }).map((_, index) => (
         <li
           key={index}
@@ -383,7 +383,7 @@ export function ProductOwnersManager({
 
   return (
     <main className="flex-1 bg-secondary/50">
-      <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
+      <div className="mx-auto w-full max-w-[96rem] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-eyebrow-m font-semibold tracking-[0.16em] text-primary uppercase">
@@ -489,7 +489,7 @@ export function ProductOwnersManager({
                 ) : null}
               </div>
             ) : (
-              <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {owners.map((owner) => (
                   <ProductOwnerCard key={owner.id} owner={owner} />
                 ))}

@@ -6,11 +6,12 @@ function Badge({
   variant = "default",
   ...props
 }: React.ComponentProps<"span"> & {
-  variant?: "default" | "secondary" | "destructive" | "outline";
+  variant?: "default" | "secondary" | "success" | "destructive" | "outline";
 }) {
   const variants = {
     default: "bg-primary text-primary-foreground",
     secondary: "bg-secondary text-secondary-foreground",
+    success: "border-transparent bg-emerald-600 text-white",
     destructive: "bg-destructive text-destructive-foreground",
     outline: "border border-input bg-background",
   };
