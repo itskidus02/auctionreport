@@ -44,6 +44,7 @@ import {
   SelectValue,
 } from "@auctionreport/ui/components/select";
 import { Skeleton } from "@auctionreport/ui/components/skeleton";
+import { Switch } from "@auctionreport/ui/components/switch";
 import {
   Table,
   TableBody,
@@ -73,6 +74,7 @@ import { toast } from "sonner";
 
 import { useTRPC } from "@/utils/trpc";
 
+import { FintrackIcon } from "@/components/fintrack-icon";
 import { CsvImportDialog } from "./csv-import-dialog";
 
 const ALL_OWNERS = "all";
@@ -100,10 +102,17 @@ type BatchFormState = {
   totalRevenue: string;
 };
 
-const currency = new Intl.NumberFormat(undefined, {
-  style: "currency",
-  currency: "USD",
+const amountFormatter = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
+
+/** VAT applied when the table's VAT toggle is on. */
+const VAT_RATE = 0.15;
+
+function addVat(amount: number) {
+  return amount * (1 + VAT_RATE);
+}
 
 function ownerName(owners: ProductOwnerListItem[], id: string) {
   return owners.find((owner) => owner.id === id)?.name ?? "Unknown owner";
@@ -195,14 +204,35 @@ function LotBreakdownIndicator({
   );
 }
 
-function RevenueValue({ amount }: { amount: number }) {
-  if (amount <= 0) {
-    return <span className="text-muted-foreground">{currency.format(amount)}</span>;
+function RevenueValue({
+  amount,
+  withVat = false,
+}: {
+  amount: number;
+  withVat?: boolean;
+}) {
+  const displayed = withVat ? addVat(amount) : amount;
+  const title = withVat ? `Includes ${Math.round(VAT_RATE * 100)}% VAT` : undefined;
+
+  if (displayed <= 0) {
+    return (
+      <span
+        title={title}
+        className="inline-flex items-center gap-1.5 text-muted-foreground"
+      >
+        <FintrackIcon className="size-3.5" />
+        {amountFormatter.format(displayed)}
+      </span>
+    );
   }
 
   return (
-    <span className="inline-flex items-center rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset">
-      {currency.format(amount)}
+    <span
+      title={title}
+      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset"
+    >
+      <FintrackIcon className="size-3.5" />
+      {amountFormatter.format(displayed)}
     </span>
   );
 }
@@ -239,17 +269,20 @@ function BatchTotalsRow({
   totals,
   count,
   status,
+  withVat = false,
   emphasis = false,
 }: {
   label: string;
   totals: BatchTotals;
   count: number;
   status?: BatchStatus;
+  withVat?: boolean;
   emphasis?: boolean;
 }) {
   const numberClass = emphasis
     ? "text-right font-semibold tabular-nums text-foreground"
     : "text-right font-medium tabular-nums";
+  const revenue = withVat ? addVat(totals.totalRevenue) : totals.totalRevenue;
 
   return (
     <TableRow
@@ -306,7 +339,13 @@ function BatchTotalsRow({
           emphasis && "text-primary",
         )}
       >
-        {currency.format(totals.totalRevenue)}
+        <span
+          className="inline-flex items-center gap-1.5"
+          title={withVat ? `Includes ${Math.round(VAT_RATE * 100)}% VAT` : undefined}
+        >
+          <FintrackIcon className="size-3.5" />
+          {amountFormatter.format(revenue)}
+        </span>
       </TableCell>
       <TableCell />
     </TableRow>
@@ -317,12 +356,14 @@ function BatchRow({
   batch,
   canUpdate,
   canDelete,
+  withVat,
   onEdit,
   onDelete,
 }: {
   batch: BatchListItem;
   canUpdate: boolean;
   canDelete: boolean;
+  withVat: boolean;
   onEdit: (batch: BatchListItem) => void;
   onDelete: (batch: BatchListItem) => void;
 }) {
@@ -339,7 +380,7 @@ function BatchRow({
       <TableCell className="text-right">{batch.rejectedLots}</TableCell>
       <TableCell className="text-right">{batch.lotsWithoutBidder}</TableCell>
       <TableCell className="text-right">
-        <RevenueValue amount={batch.totalRevenue} />
+        <RevenueValue amount={batch.totalRevenue} withVat={withVat} />
       </TableCell>
       <TableCell>
         <div className="flex items-center justify-end gap-1">
@@ -698,7 +739,15 @@ function BatchFormDialog({
               <SummaryRow label="Approved lots" value={draft.approvedLots} />
               <SummaryRow label="Rejected lots" value={draft.rejectedLots} />
               <SummaryRow label="Lots without bidder" value={draft.lotsWithoutBidder} />
-              <SummaryRow label="Total revenue" value={currency.format(draft.totalRevenue)} />
+              <SummaryRow
+                label="Total revenue"
+                value={
+                  <span className="inline-flex items-center gap-1.5">
+                    <FintrackIcon className="size-3.5" />
+                    {amountFormatter.format(draft.totalRevenue)}
+                  </span>
+                }
+              />
             </dl>
 
             <div className="flex flex-wrap justify-end gap-2 pt-4">
@@ -840,9 +889,11 @@ export function ReportsManager({
   >(null);
   const [deleteTarget, setDeleteTarget] = useState<BatchListItem | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [showVat, setShowVat] = useState(false);
 
   const ownerFilterId = useId();
   const statusFilterId = useId();
+  const vatToggleId = useId();
 
   const ownersQuery = useQuery({
     ...trpc.productOwners.list.queryOptions(),
@@ -1072,11 +1123,22 @@ export function ReportsManager({
             </Badge>
           ) : null}
         </div>
-        <p className="text-body-xs text-muted-foreground">
-          {batchesQuery.isPending
-            ? "Loading batches..."
-            : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-body-xs text-muted-foreground">
+            {batchesQuery.isPending
+              ? "Loading batches..."
+              : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
+          </p>
+          <div className="flex items-center gap-2">
+            <Switch id={vatToggleId} checked={showVat} onCheckedChange={setShowVat} />
+            <Label
+              htmlFor={vatToggleId}
+              className="cursor-pointer text-body-xs text-muted-foreground"
+            >
+              VAT {Math.round(VAT_RATE * 100)}%
+            </Label>
+          </div>
+        </div>
       </div>
 
       {batchesQuery.isPending ? (
@@ -1162,6 +1224,7 @@ export function ReportsManager({
                           batch={batch}
                           canUpdate={canUpdate}
                           canDelete={canDelete}
+                          withVat={showVat}
                           onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
                           onDelete={(target) => setDeleteTarget(target)}
                         />
@@ -1172,6 +1235,7 @@ export function ReportsManager({
                           totals={sumBatches(groupBatches)}
                           count={groupBatches.length}
                           status={group.status}
+                          withVat={showVat}
                         />
                       ) : null}
                     </Fragment>
@@ -1182,6 +1246,7 @@ export function ReportsManager({
                     label="Grand total"
                     totals={sumBatches(batches)}
                     count={batches.length}
+                    withVat={showVat}
                     emphasis
                   />
                 ) : null}
