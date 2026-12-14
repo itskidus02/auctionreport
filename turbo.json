@@ -25,10 +25,13 @@
     }
   },
   "globalEnv": [
+    "ADMIN_EMAILS",
     "BETTER_AUTH_SECRET",
     "BETTER_AUTH_URL",
     "CI",
     "DATABASE_URL",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
     "NODE_ENV",
     "VERCEL",
     "VERCEL_ENV",
