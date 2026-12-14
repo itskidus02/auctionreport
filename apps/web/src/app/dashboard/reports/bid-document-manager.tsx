@@ -10,8 +10,19 @@ import {
   bidDocumentRevenue,
   type BidDocumentBatchListItem,
 } from "@auctionreport/api/bid-document-batches";
+import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
 import { Badge } from "@auctionreport/ui/components/badge";
 import { Button } from "@auctionreport/ui/components/button";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxInputGroup,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from "@auctionreport/ui/components/combobox";
 import {
   Dialog,
   DialogContent,
@@ -74,12 +85,14 @@ const amountFormatter = new Intl.NumberFormat(undefined, {
 });
 
 type BidDocumentFormValues = {
+  productOwnerId: string;
   name: string;
   totalPurchase: number;
   status: BatchStatus;
 };
 
 type BidDocumentFormState = {
+  productOwnerId: string;
   name: string;
   totalPurchase: string;
   status: BatchStatus;
@@ -194,12 +207,16 @@ function TotalsRow({
 function FormDialog({
   mode,
   batch,
+  owners,
+  defaultOwnerId,
   isSaving,
   onClose,
   onSubmit,
 }: {
   mode: "create" | "edit";
   batch?: BidDocumentBatchListItem;
+  owners: ProductOwnerListItem[];
+  defaultOwnerId: string;
   isSaving: boolean;
   onClose: () => void;
   onSubmit: (values: BidDocumentFormValues) => void;
@@ -209,14 +226,18 @@ function FormDialog({
   const [draft, setDraft] = useState<BidDocumentFormValues | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<BidDocumentFormState>({
+    productOwnerId: batch?.productOwnerId ?? defaultOwnerId,
     name: batch?.name ?? "",
     totalPurchase: batch ? String(batch.totalPurchase) : "",
     status: batch?.status ?? "open",
   });
 
+  const ownerId = useId();
   const nameId = useId();
   const purchaseId = useId();
   const statusId = useId();
+
+  const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
 
   const purchaseValue = Number(form.totalPurchase);
   const liveRevenue =
@@ -236,6 +257,11 @@ function FormDialog({
     const name = form.name.trim();
     const totalPurchase = Number(form.totalPurchase);
 
+    if (!isEdit && !form.productOwnerId) {
+      setError("Choose a product owner.");
+      return;
+    }
+
     if (!name) {
       setError("Enter a batch name.");
       return;
@@ -250,7 +276,12 @@ function FormDialog({
       return;
     }
 
-    setDraft({ name, totalPurchase, status: form.status });
+    setDraft({
+      productOwnerId: form.productOwnerId,
+      name,
+      totalPurchase,
+      status: form.status,
+    });
     setStep("confirm");
   }
 
@@ -287,6 +318,44 @@ function FormDialog({
               handleReview();
             }}
           >
+            <div className="space-y-2">
+              <Label htmlFor={ownerId}>Product owner</Label>
+              <Combobox
+                items={owners.map((owner) => owner.id)}
+                value={form.productOwnerId || null}
+                onValueChange={(value) => update("productOwnerId", value ?? "")}
+                itemToStringLabel={(id) => ownerNames.get(id) ?? id}
+                disabled={isEdit || isSaving || owners.length === 0}
+              >
+                <ComboboxInputGroup>
+                  <ComboboxInput
+                    id={ownerId}
+                    placeholder={
+                      owners.length === 0
+                        ? "No product owners yet"
+                        : "Search product owners..."
+                    }
+                  />
+                  <ComboboxTrigger />
+                </ComboboxInputGroup>
+                <ComboboxContent>
+                  <ComboboxEmpty>No product owners found.</ComboboxEmpty>
+                  <ComboboxList>
+                    {(id: string) => (
+                      <ComboboxItem key={id} value={id}>
+                        {ownerNames.get(id) ?? id}
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxContent>
+              </Combobox>
+              {owners.length === 0 ? (
+                <p className="text-body-xxs text-destructive">
+                  Add a Product Owner before creating batches.
+                </p>
+              ) : null}
+            </div>
+
             <div className="space-y-2">
               <Label htmlFor={nameId}>Batch name</Label>
               <Input
@@ -369,6 +438,10 @@ function FormDialog({
         ) : draft ? (
           <div className="mt-4">
             <dl className="rounded-xl border border-border bg-secondary/40 px-4 py-2">
+              <SummaryRow
+                label="Product owner"
+                value={ownerNames.get(draft.productOwnerId) ?? "Not assigned"}
+              />
               <SummaryRow label="Batch" value={draft.name} />
               <SummaryRow label="Bid type" value={BATCH_STATUS_LABELS[draft.status]} />
               <SummaryRow
@@ -637,7 +710,12 @@ export function BidDocumentManager({
       return;
     }
 
-    update.mutate({ id: formDialog.batch.id, ...values });
+    update.mutate({
+      id: formDialog.batch.id,
+      name: values.name,
+      totalPurchase: values.totalPurchase,
+      status: values.status,
+    });
   }
 
   if (!canRead) {
@@ -921,6 +999,8 @@ export function BidDocumentManager({
         <FormDialog
           mode={formDialog.mode}
           batch={formDialog.mode === "edit" ? formDialog.batch : undefined}
+          owners={owners}
+          defaultOwnerId={ownerFilter === ALL_OWNERS ? "" : ownerFilter}
           isSaving={isSaving}
           onClose={() => setFormDialog(null)}
           onSubmit={handleSubmit}

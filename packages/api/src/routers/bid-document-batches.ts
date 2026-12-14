@@ -36,6 +36,7 @@ const metrics = {
 
 const createInput = z.object({
   ...metrics,
+  productOwnerId: z.string().min(1, "Product owner is required"),
   status: metrics.status.default("open"),
 });
 
@@ -100,6 +101,9 @@ export const bidDocumentBatchesRouter = router({
         totalPurchase: document.totalPurchase,
         revenue: bidDocumentRevenue(document.totalPurchase),
         status: document.status ?? "open",
+        productOwnerId: document.productOwnerId
+          ? String(document.productOwnerId)
+          : null,
         createdAt: document.createdAt.toISOString(),
       }));
     }),
@@ -107,6 +111,18 @@ export const bidDocumentBatchesRouter = router({
   create: permissionProcedure("create")
     .input(createInput)
     .mutation(async ({ ctx, input }) => {
+      const productOwnerId = toObjectId(input.productOwnerId, "Product owner");
+      const owner = await ctx.db
+        .collection(PRODUCT_OWNER_COLLECTION)
+        .findOne({ _id: productOwnerId }, { projection: { _id: 1 } });
+
+      if (!owner) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Product owner not found",
+        });
+      }
+
       const now = new Date();
       const result = await ctx.db
         .collection(BID_DOCUMENT_BATCHES_COLLECTION)
@@ -114,6 +130,7 @@ export const bidDocumentBatchesRouter = router({
           name: input.name.trim(),
           totalPurchase: input.totalPurchase,
           status: input.status,
+          productOwnerId,
           createdBy: ctx.session.user.id,
           createdAt: now,
           updatedAt: now,
