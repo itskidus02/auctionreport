@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { Logo } from "./logo";
+import { NotificationsBell } from "./notifications-bell";
 import UserMenu from "./user-menu";
 
 const links = [
@@ -57,6 +58,7 @@ export default function Header() {
         </div>
 
         <div className="flex items-center gap-2">
+          {pathname.startsWith("/dashboard") ? <NotificationsBell /> : null}
           <UserMenu />
         </div>
       </div>

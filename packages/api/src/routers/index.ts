@@ -1,7 +1,9 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
 import { batchesRouter } from "./batches";
 import { bidDocumentBatchesRouter } from "./bid-document-batches";
+import { notificationsRouter } from "./notifications";
 import { productOwnersRouter } from "./product-owners";
+import { ticketsRouter } from "./tickets";
 import { usersRouter } from "./users";
 
 export const appRouter = router({
@@ -18,5 +20,7 @@ export const appRouter = router({
   productOwners: productOwnersRouter,
   batches: batchesRouter,
   bidDocumentBatches: bidDocumentBatchesRouter,
+  tickets: ticketsRouter,
+  notifications: notificationsRouter,
 });
 export type AppRouter = typeof appRouter;
