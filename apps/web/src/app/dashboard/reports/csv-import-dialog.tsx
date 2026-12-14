@@ -43,10 +43,10 @@ import { toast } from "sonner";
 import {
   BATCH_CSV_HEADERS,
   BATCH_CSV_TEMPLATE,
-  MAX_CSV_FILE_BYTES,
   parseBatchCsv,
   type ParsedBatchCsvRow,
 } from "./batch-csv";
+import { MAX_CSV_FILE_BYTES } from "@/lib/csv";
 
 function downloadTemplate() {
   const blob = new Blob([BATCH_CSV_TEMPLATE], { type: "text/csv;charset=utf-8" });

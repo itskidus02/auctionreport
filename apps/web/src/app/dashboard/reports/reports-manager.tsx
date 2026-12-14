@@ -46,6 +46,12 @@ import {
 import { Skeleton } from "@auctionreport/ui/components/skeleton";
 import { Switch } from "@auctionreport/ui/components/switch";
 import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@auctionreport/ui/components/tabs";
+import {
   Table,
   TableBody,
   TableCell,
@@ -75,6 +81,7 @@ import { toast } from "sonner";
 import { useTRPC } from "@/utils/trpc";
 
 import { FintrackIcon } from "@/components/fintrack-icon";
+import { BidDocumentManager } from "./bid-document-manager";
 import { CsvImportDialog } from "./csv-import-dialog";
 
 const ALL_OWNERS = "all";
@@ -1013,7 +1020,13 @@ export function ReportsManager({
     .join(" · ");
 
   return (
-    <div className="space-y-5">
+    <Tabs defaultValue="disposal">
+      <TabsList>
+        <TabsTrigger value="disposal">Disposal revenue</TabsTrigger>
+        <TabsTrigger value="bidDocument">Bid document revenue</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="disposal" className="mt-4 space-y-5">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h2 className="text-title-xs font-semibold text-foreground">Batches</h2>
@@ -1287,6 +1300,16 @@ export function ReportsManager({
           onConfirm={() => remove.mutate({ id: deleteTarget.id })}
         />
       ) : null}
-    </div>
+      </TabsContent>
+
+      <TabsContent value="bidDocument" className="mt-4">
+        <BidDocumentManager
+          canCreate={canCreate}
+          canRead={canRead}
+          canUpdate={canUpdate}
+          canDelete={canDelete}
+        />
+      </TabsContent>
+    </Tabs>
   );
 }

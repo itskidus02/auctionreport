@@ -1,6 +1,6 @@
-import { hasAnyPermission, PERMISSION_KEYS } from "@auctionreport/api/permissions";
+import { hasAnyPermission } from "@auctionreport/api/permissions";
 import { getUserAccess } from "@auctionreport/api/permissions-server";
-import { Check, FileText, LockKeyhole, Minus } from "lucide-react";
+import { FileText, LockKeyhole } from "lucide-react";
 import type { Metadata } from "next";
 
 import { requireServerSession } from "@/lib/session";
@@ -10,13 +10,6 @@ import { db } from "@/services";
 export const metadata: Metadata = {
   title: "Reports",
 };
-
-const PERMISSION_COPY = {
-  create: { label: "Create", description: "Add new batches" },
-  read: { label: "Read", description: "View batches" },
-  update: { label: "Update", description: "Edit existing batches" },
-  delete: { label: "Delete", description: "Remove batches" },
-} as const;
 
 export default async function ReportsPage() {
   const session = await requireServerSession();
@@ -52,39 +45,6 @@ export default async function ReportsPage() {
             <FileText aria-hidden="true" className="size-3.5 text-primary" />
             {access.isAdmin ? "Full access" : "Permission-based access"}
           </span>
-        </div>
-
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {PERMISSION_KEYS.map((key) => {
-            const allowed = access.permissions[key];
-            const copy = PERMISSION_COPY[key];
-
-            return (
-              <div
-                key={key}
-                className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-4"
-              >
-                <div>
-                  <p className="text-body-s font-semibold text-foreground">{copy.label}</p>
-                  <p className="mt-0.5 text-body-xs text-muted-foreground">{copy.description}</p>
-                </div>
-                <span
-                  className={
-                    allowed
-                      ? "flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
-                      : "flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground"
-                  }
-                  aria-label={allowed ? `${copy.label} allowed` : `${copy.label} not allowed`}
-                >
-                  {allowed ? (
-                    <Check aria-hidden="true" className="size-3.5" />
-                  ) : (
-                    <Minus aria-hidden="true" className="size-3.5" />
-                  )}
-                </span>
-              </div>
-            );
-          })}
         </div>
 
         <section className="mt-6 rounded-2xl border border-border bg-card p-6">

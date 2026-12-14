@@ -1,0 +1,950 @@
+"use client";
+
+import {
+  BATCH_STATUSES,
+  BATCH_STATUS_LABELS,
+  type BatchStatus,
+} from "@auctionreport/api/batches";
+import {
+  BID_DOCUMENT_REVENUE_MULTIPLIER,
+  bidDocumentRevenue,
+  type BidDocumentBatchListItem,
+} from "@auctionreport/api/bid-document-batches";
+import { Badge } from "@auctionreport/ui/components/badge";
+import { Button } from "@auctionreport/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@auctionreport/ui/components/dialog";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@auctionreport/ui/components/empty";
+import { Input } from "@auctionreport/ui/components/input";
+import { Label } from "@auctionreport/ui/components/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@auctionreport/ui/components/select";
+import { Skeleton } from "@auctionreport/ui/components/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@auctionreport/ui/components/table";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Building2,
+  Check,
+  FileText,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { Fragment, useId, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+
+import { FintrackIcon } from "@/components/fintrack-icon";
+import { useTRPC } from "@/utils/trpc";
+
+import { BidDocumentCsvDialog } from "./bid-document-csv-dialog";
+
+const ALL_OWNERS = "all";
+const ALL_STATUSES = "all";
+
+const amountFormatter = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+type BidDocumentFormValues = {
+  name: string;
+  totalPurchase: number;
+  status: BatchStatus;
+};
+
+type BidDocumentFormState = {
+  name: string;
+  totalPurchase: string;
+  status: BatchStatus;
+};
+
+type BidDocumentTotals = {
+  totalPurchase: number;
+  revenue: number;
+};
+
+function summarizeBatches(batches: BidDocumentBatchListItem[]): BidDocumentTotals {
+  return batches.reduce<BidDocumentTotals>(
+    (totals, batch) => ({
+      totalPurchase: totals.totalPurchase + batch.totalPurchase,
+      revenue: totals.revenue + batch.revenue,
+    }),
+    { totalPurchase: 0, revenue: 0 },
+  );
+}
+
+function RevenueValue({ amount }: { amount: number }) {
+  if (amount <= 0) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+        <FintrackIcon className="size-3.5" />
+        {amountFormatter.format(amount)}
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset">
+      <FintrackIcon className="size-3.5" />
+      {amountFormatter.format(amount)}
+    </span>
+  );
+}
+
+function TotalsRow({
+  label,
+  totals,
+  count,
+  status,
+  emphasis = false,
+}: {
+  label: string;
+  totals: BidDocumentTotals;
+  count: number;
+  status?: BatchStatus;
+  emphasis?: boolean;
+}) {
+  const numberClass = emphasis
+    ? "text-right font-semibold tabular-nums text-foreground"
+    : "text-right font-medium tabular-nums";
+
+  return (
+    <TableRow
+      className={
+        emphasis
+          ? "border-t-2 border-primary/25 bg-primary/[0.07] hover:bg-primary/[0.07]"
+          : "border-t border-border bg-secondary/50 hover:bg-secondary/50"
+      }
+    >
+      <TableCell className="whitespace-nowrap">
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={
+              status === "open"
+                ? "size-2 shrink-0 rounded-full bg-emerald-500"
+                : status === "closed"
+                  ? "size-2 shrink-0 rounded-full bg-destructive"
+                  : "size-2 shrink-0 rounded-full bg-primary"
+            }
+          />
+          <span
+            className={
+              emphasis
+                ? "text-body-s font-semibold text-foreground"
+                : "text-body-s font-medium text-foreground"
+            }
+          >
+            {label}
+          </span>
+          <span className="text-body-xxs font-normal text-muted-foreground">
+            {count} {count === 1 ? "batch" : "batches"}
+          </span>
+        </span>
+      </TableCell>
+      <TableCell>
+        {status ? (
+          <Badge variant={status === "open" ? "success" : "destructive"}>
+            {BATCH_STATUS_LABELS[status]}
+          </Badge>
+        ) : (
+          <span className="text-body-xxs font-semibold tracking-wide text-primary uppercase">
+            All
+          </span>
+        )}
+      </TableCell>
+      <TableCell className={numberClass}>
+        {amountFormatter.format(totals.totalPurchase)}
+      </TableCell>
+      <TableCell className={numberClass}>
+        {amountFormatter.format(totals.revenue)}
+      </TableCell>
+      <TableCell />
+    </TableRow>
+  );
+}
+
+function FormDialog({
+  mode,
+  batch,
+  isSaving,
+  onClose,
+  onSubmit,
+}: {
+  mode: "create" | "edit";
+  batch?: BidDocumentBatchListItem;
+  isSaving: boolean;
+  onClose: () => void;
+  onSubmit: (values: BidDocumentFormValues) => void;
+}) {
+  const isEdit = mode === "edit";
+  const [step, setStep] = useState<"form" | "confirm">("form");
+  const [draft, setDraft] = useState<BidDocumentFormValues | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<BidDocumentFormState>({
+    name: batch?.name ?? "",
+    totalPurchase: batch ? String(batch.totalPurchase) : "",
+    status: batch?.status ?? "open",
+  });
+
+  const nameId = useId();
+  const purchaseId = useId();
+  const statusId = useId();
+
+  const purchaseValue = Number(form.totalPurchase);
+  const liveRevenue =
+    form.totalPurchase.trim() !== "" && Number.isFinite(purchaseValue) && purchaseValue >= 0
+      ? bidDocumentRevenue(purchaseValue)
+      : null;
+
+  function update<K extends keyof BidDocumentFormState>(
+    key: K,
+    value: BidDocumentFormState[K],
+  ) {
+    setForm((current) => ({ ...current, [key]: value }));
+    setError(null);
+  }
+
+  function handleReview() {
+    const name = form.name.trim();
+    const totalPurchase = Number(form.totalPurchase);
+
+    if (!name) {
+      setError("Enter a batch name.");
+      return;
+    }
+
+    if (
+      form.totalPurchase.trim() === "" ||
+      !Number.isFinite(totalPurchase) ||
+      totalPurchase < 0
+    ) {
+      setError("Total purchase must be 0 or more.");
+      return;
+    }
+
+    setDraft({ name, totalPurchase, status: form.status });
+    setStep("confirm");
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !isSaving) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogTitle>
+          {step === "confirm"
+            ? isEdit
+              ? "Confirm changes"
+              : "Confirm new batch"
+            : isEdit
+              ? "Edit batch"
+              : "New bid document batch"}
+        </DialogTitle>
+        <DialogDescription>
+          {step === "confirm"
+            ? "Review the details below. Nothing is saved until you confirm."
+            : "Revenue is calculated automatically as total purchase × 100. No VAT is applied."}
+        </DialogDescription>
+
+        {step === "form" ? (
+          <form
+            className="mt-4 grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleReview();
+            }}
+          >
+            <div className="space-y-2">
+              <Label htmlFor={nameId}>Batch name</Label>
+              <Input
+                id={nameId}
+                value={form.name}
+                onChange={(event) => update("name", event.target.value)}
+                placeholder="e.g. March bid documents"
+                maxLength={120}
+                disabled={isSaving}
+                required
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor={purchaseId}>Total purchase</Label>
+                <Input
+                  id={purchaseId}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.totalPurchase}
+                  onChange={(event) => update("totalPurchase", event.target.value)}
+                  disabled={isSaving}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor={statusId}>Bid type</Label>
+                <Select
+                  value={form.status}
+                  onValueChange={(value) => {
+                    if (value === "open" || value === "closed") {
+                      update("status", value);
+                    }
+                  }}
+                  disabled={isSaving}
+                >
+                  <SelectTrigger id={statusId} className="w-full">
+                    <SelectValue>
+                      {(value) => BATCH_STATUS_LABELS[value as BatchStatus] ?? "Open"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {BATCH_STATUSES.map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {BATCH_STATUS_LABELS[status]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-3 py-2">
+              <span className="text-body-s text-muted-foreground">Revenue</span>
+              <RevenueValue amount={liveRevenue ?? 0} />
+            </div>
+
+            {error ? (
+              <p
+                role="alert"
+                className="flex items-center gap-2 text-body-s text-destructive"
+              >
+                <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+                {error}
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
+                Cancel
+              </Button>
+              <Button type="submit" className="gap-2" disabled={isSaving}>
+                Review
+                <Check aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+          </form>
+        ) : draft ? (
+          <div className="mt-4">
+            <dl className="rounded-xl border border-border bg-secondary/40 px-4 py-2">
+              <SummaryRow label="Batch" value={draft.name} />
+              <SummaryRow label="Bid type" value={BATCH_STATUS_LABELS[draft.status]} />
+              <SummaryRow
+                label="Total purchase"
+                value={amountFormatter.format(draft.totalPurchase)}
+              />
+              <SummaryRow
+                label="Revenue"
+                value={<RevenueValue amount={bidDocumentRevenue(draft.totalPurchase)} />}
+              />
+            </dl>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2"
+                onClick={() => setStep("form")}
+                disabled={isSaving}
+              >
+                <ArrowLeft aria-hidden="true" className="size-4" />
+                Back to edit
+              </Button>
+              <Button
+                type="button"
+                className="gap-2"
+                onClick={() => onSubmit(draft)}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                ) : (
+                  <Check aria-hidden="true" className="size-4" />
+                )}
+                {isSaving
+                  ? "Saving..."
+                  : isEdit
+                    ? "Confirm changes"
+                    : "Confirm and create"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SummaryRow({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1.5 last:border-0">
+      <dt className="text-body-xs text-muted-foreground">{label}</dt>
+      <dd className="text-right text-body-s font-medium text-foreground">{value}</dd>
+    </div>
+  );
+}
+
+function DeleteDialog({
+  batch,
+  isDeleting,
+  onCancel,
+  onConfirm,
+}: {
+  batch: BidDocumentBatchListItem;
+  isDeleting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !isDeleting) {
+          onCancel();
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogTitle>Delete batch</DialogTitle>
+        <DialogDescription>
+          This permanently deletes{" "}
+          <span className="font-semibold text-foreground">{batch.name}</span>. This cannot
+          be undone.
+        </DialogDescription>
+
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onCancel} disabled={isDeleting}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            className="gap-2"
+            onClick={onConfirm}
+            disabled={isDeleting}
+          >
+            {isDeleting ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <Trash2 aria-hidden="true" className="size-4" />
+            )}
+            {isDeleting ? "Deleting..." : "Delete batch"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TableSkeleton() {
+  return (
+    <div className="overflow-hidden rounded-xl border border-border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {Array.from({ length: 5 }).map((_, index) => (
+              <TableHead key={index}>
+                <Skeleton className="h-3 w-16" />
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {Array.from({ length: 4 }).map((_, row) => (
+            <TableRow key={row}>
+              {Array.from({ length: 5 }).map((_, cell) => (
+                <TableCell key={cell}>
+                  <Skeleton className="h-4 w-full max-w-24" />
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+export function BidDocumentManager({
+  canCreate,
+  canRead,
+  canUpdate,
+  canDelete,
+}: {
+  canCreate: boolean;
+  canRead: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
+}) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const [ownerFilter, setOwnerFilter] = useState<string>(ALL_OWNERS);
+  const [statusFilter, setStatusFilter] = useState<string>(ALL_STATUSES);
+  const [formDialog, setFormDialog] = useState<
+    { mode: "create" } | { mode: "edit"; batch: BidDocumentBatchListItem } | null
+  >(null);
+  const [deleteTarget, setDeleteTarget] = useState<BidDocumentBatchListItem | null>(
+    null,
+  );
+  const [isImportOpen, setIsImportOpen] = useState(false);
+
+  const ownerFilterId = useId();
+  const statusFilterId = useId();
+
+  const listInput =
+    ownerFilter === ALL_OWNERS && statusFilter === ALL_STATUSES
+      ? undefined
+      : {
+          ...(ownerFilter === ALL_OWNERS ? {} : { productOwnerId: ownerFilter }),
+          ...(statusFilter === ALL_STATUSES
+            ? {}
+            : { status: statusFilter as BatchStatus }),
+        };
+
+  const listQuery = useQuery({
+    ...trpc.bidDocumentBatches.list.queryOptions(listInput),
+    enabled: canRead,
+  });
+
+  const ownersQuery = useQuery({
+    ...trpc.productOwners.list.queryOptions(),
+    enabled: canRead,
+  });
+
+  const batches = listQuery.data ?? [];
+  const owners = ownersQuery.data ?? [];
+  const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
+
+  const create = useMutation(
+    trpc.bidDocumentBatches.create.mutationOptions({
+      onSuccess: (_result, variables) => {
+        toast.success(`Created ${variables.name}`);
+        setFormDialog(null);
+        void queryClient.invalidateQueries({
+          queryKey: trpc.bidDocumentBatches.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const update = useMutation(
+    trpc.bidDocumentBatches.update.mutationOptions({
+      onSuccess: (_result, variables) => {
+        toast.success(`Updated ${variables.name ?? "batch"}`);
+        setFormDialog(null);
+        void queryClient.invalidateQueries({
+          queryKey: trpc.bidDocumentBatches.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const remove = useMutation(
+    trpc.bidDocumentBatches.delete.mutationOptions({
+      onSuccess: () => {
+        toast.success("Batch deleted");
+        setDeleteTarget(null);
+        void queryClient.invalidateQueries({
+          queryKey: trpc.bidDocumentBatches.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const importMany = useMutation(
+    trpc.bidDocumentBatches.importMany.mutationOptions({
+      onSuccess: (result) => {
+        toast.success(
+          `Imported ${result.created} ${result.created === 1 ? "batch" : "batches"}`,
+        );
+        setIsImportOpen(false);
+        void queryClient.invalidateQueries({
+          queryKey: trpc.bidDocumentBatches.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const isSaving = create.isPending || update.isPending;
+  const selectedStatusLabel =
+    statusFilter === ALL_STATUSES
+      ? "All bid types"
+      : BATCH_STATUS_LABELS[statusFilter as BatchStatus];
+  const selectedOwnerLabel =
+    ownerFilter === ALL_OWNERS
+      ? "All product owners"
+      : (ownerNames.get(ownerFilter) ?? "All product owners");
+  const filterSummary = [
+    ownerFilter === ALL_OWNERS ? null : selectedOwnerLabel,
+    statusFilter === ALL_STATUSES ? null : selectedStatusLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  function handleSubmit(values: BidDocumentFormValues) {
+    if (!formDialog) {
+      return;
+    }
+
+    if (formDialog.mode === "create") {
+      create.mutate(values);
+      return;
+    }
+
+    update.mutate({ id: formDialog.batch.id, ...values });
+  }
+
+  if (!canRead) {
+    return <p className="text-body-s text-muted-foreground">Read access required.</p>;
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 className="text-title-xs font-semibold text-foreground">
+            Bid document batches
+          </h2>
+          <p className="mt-1 text-body-s text-muted-foreground">
+            Revenue is total purchase × {BID_DOCUMENT_REVENUE_MULTIPLIER}, with no VAT.
+          </p>
+        </div>
+
+        <div className="grid w-full gap-2 sm:flex sm:flex-wrap sm:items-end lg:w-auto">
+          <div className="w-full sm:w-80">
+            <Label htmlFor={ownerFilterId} className="mb-1.5">
+              Product owner
+            </Label>
+            <Select
+              value={ownerFilter}
+              onValueChange={(value) =>
+                setOwnerFilter(typeof value === "string" ? value : ALL_OWNERS)
+              }
+            >
+              <SelectTrigger
+                id={ownerFilterId}
+                title={selectedOwnerLabel}
+                className="h-9 w-full whitespace-nowrap"
+              >
+                <SelectValue>
+                  {(value) =>
+                    value === ALL_OWNERS || typeof value !== "string"
+                      ? "All product owners"
+                      : (ownerNames.get(value) ?? "All product owners")
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_OWNERS}>All product owners</SelectItem>
+                {owners.map((owner) => (
+                  <SelectItem key={owner.id} value={owner.id}>
+                    {owner.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="w-full sm:w-40">
+            <Label htmlFor={statusFilterId} className="mb-1.5">
+              Bid type
+            </Label>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) =>
+                setStatusFilter(typeof value === "string" ? value : ALL_STATUSES)
+              }
+            >
+              <SelectTrigger id={statusFilterId} className="h-9 w-full">
+                <SelectValue>
+                  {(value) =>
+                    value === ALL_STATUSES || typeof value !== "string"
+                      ? "All bid types"
+                      : (BATCH_STATUS_LABELS[value as BatchStatus] ?? "All bid types")
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_STATUSES}>All bid types</SelectItem>
+                {BATCH_STATUSES.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {BATCH_STATUS_LABELS[status]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {canCreate ? (
+            <div className="flex w-full gap-2 sm:w-auto">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 flex-1 gap-2 sm:flex-none"
+                onClick={() => setIsImportOpen(true)}
+              >
+                <Upload aria-hidden="true" className="size-4" />
+                Import CSV
+              </Button>
+              <Button
+                type="button"
+                className="h-9 flex-1 gap-2 sm:flex-none"
+                onClick={() => setFormDialog({ mode: "create" })}
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                New batch
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Building2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          <span className="break-words text-body-s font-semibold text-foreground">
+            {selectedOwnerLabel}
+          </span>
+          {statusFilter !== ALL_STATUSES ? (
+            <Badge variant={statusFilter === "open" ? "success" : "destructive"}>
+              {selectedStatusLabel}
+            </Badge>
+          ) : null}
+        </div>
+        <p className="text-body-xs text-muted-foreground">
+          {listQuery.isPending
+            ? "Loading batches..."
+            : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
+        </p>
+      </div>
+
+      {listQuery.isPending ? (
+        <TableSkeleton />
+      ) : listQuery.isError ? (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-border px-6 py-12 text-center">
+          <span className="flex size-11 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+            <AlertTriangle aria-hidden="true" className="size-5" />
+          </span>
+          <p className="mt-3 text-body-m font-semibold text-foreground">
+            Unable to load bid document batches
+          </p>
+          <p className="mt-1 max-w-sm text-body-s text-muted-foreground">
+            {listQuery.error.message}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4 h-8"
+            onClick={() => listQuery.refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : batches.length === 0 ? (
+        <Empty className="rounded-xl border border-dashed border-border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <FileText aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>
+              {filterSummary ? "No matching batches" : "No bid document batches yet"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {filterSummary
+                ? `There are no batches for ${filterSummary}.`
+                : "Create a batch or import a CSV to start recording bid document revenue."}
+            </EmptyDescription>
+          </EmptyHeader>
+          {canCreate ? (
+            <EmptyContent>
+              <Button
+                type="button"
+                className="h-9 gap-2"
+                onClick={() => setFormDialog({ mode: "create" })}
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                New batch
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader className="bg-secondary/30 [&_th]:h-10 [&_th]:text-body-xxs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Batch</TableHead>
+                  <TableHead>Bid type</TableHead>
+                  <TableHead className="text-right">Total purchase</TableHead>
+                  <TableHead className="text-right">Revenue</TableHead>
+                  <TableHead className="w-28 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {[
+                  { status: "open" as const, label: "Open subtotal" },
+                  { status: "closed" as const, label: "Closed subtotal" },
+                ].map((group) => {
+                  const groupBatches = batches.filter(
+                    (batch) => batch.status === group.status,
+                  );
+
+                  return (
+                    <Fragment key={group.status}>
+                      {groupBatches.map((batch) => (
+                        <TableRow key={batch.id}>
+                          <TableCell className="font-medium">{batch.name}</TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                batch.status === "open" ? "success" : "destructive"
+                              }
+                            >
+                              {BATCH_STATUS_LABELS[batch.status]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {amountFormatter.format(batch.totalPurchase)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <RevenueValue amount={batch.revenue} />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center justify-end gap-1">
+                              {canUpdate ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Edit ${batch.name}`}
+                                  onClick={() =>
+                                    setFormDialog({ mode: "edit", batch })
+                                  }
+                                >
+                                  <Pencil aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              ) : null}
+                              {canDelete ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Delete ${batch.name}`}
+                                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  onClick={() => setDeleteTarget(batch)}
+                                >
+                                  <Trash2 aria-hidden="true" className="size-3.5" />
+                                </Button>
+                              ) : null}
+                              {!canUpdate && !canDelete ? (
+                                <span className="text-body-xxs text-muted-foreground">
+                                  View only
+                                </span>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {groupBatches.length > 0 ? (
+                        <TotalsRow
+                          label={group.label}
+                          totals={summarizeBatches(groupBatches)}
+                          count={groupBatches.length}
+                          status={group.status}
+                        />
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+                {statusFilter === ALL_STATUSES && batches.length > 0 ? (
+                  <TotalsRow
+                    label="Grand total"
+                    totals={summarizeBatches(batches)}
+                    count={batches.length}
+                    emphasis
+                  />
+                ) : null}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
+
+      {formDialog ? (
+        <FormDialog
+          mode={formDialog.mode}
+          batch={formDialog.mode === "edit" ? formDialog.batch : undefined}
+          isSaving={isSaving}
+          onClose={() => setFormDialog(null)}
+          onSubmit={handleSubmit}
+        />
+      ) : null}
+
+      {isImportOpen ? (
+        <BidDocumentCsvDialog
+          owners={owners}
+          defaultOwnerId={ownerFilter === ALL_OWNERS ? "" : ownerFilter}
+          isImporting={importMany.isPending}
+          onClose={() => setIsImportOpen(false)}
+          onImport={(input) => importMany.mutate(input)}
+        />
+      ) : null}
+
+      {deleteTarget ? (
+        <DeleteDialog
+          batch={deleteTarget}
+          isDeleting={remove.isPending}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => remove.mutate({ id: deleteTarget.id })}
+        />
+      ) : null}
+    </div>
+  );
+}
