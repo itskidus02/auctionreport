@@ -68,7 +68,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useTRPC } from "@/utils/trpc";
@@ -204,6 +204,174 @@ function RevenueValue({ amount }: { amount: number }) {
     <span className="inline-flex items-center rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset">
       {currency.format(amount)}
     </span>
+  );
+}
+
+type BatchTotals = {
+  totalLots: number;
+  approvedLots: number;
+  rejectedLots: number;
+  lotsWithoutBidder: number;
+  totalRevenue: number;
+};
+
+function sumBatches(batches: BatchListItem[]): BatchTotals {
+  return batches.reduce<BatchTotals>(
+    (totals, batch) => ({
+      totalLots: totals.totalLots + batch.totalLots,
+      approvedLots: totals.approvedLots + batch.approvedLots,
+      rejectedLots: totals.rejectedLots + batch.rejectedLots,
+      lotsWithoutBidder: totals.lotsWithoutBidder + batch.lotsWithoutBidder,
+      totalRevenue: totals.totalRevenue + batch.totalRevenue,
+    }),
+    {
+      totalLots: 0,
+      approvedLots: 0,
+      rejectedLots: 0,
+      lotsWithoutBidder: 0,
+      totalRevenue: 0,
+    },
+  );
+}
+
+function BatchTotalsRow({
+  label,
+  totals,
+  count,
+  status,
+  emphasis = false,
+}: {
+  label: string;
+  totals: BatchTotals;
+  count: number;
+  status?: BatchStatus;
+  emphasis?: boolean;
+}) {
+  const numberClass = emphasis
+    ? "text-right font-semibold tabular-nums text-foreground"
+    : "text-right font-medium tabular-nums";
+
+  return (
+    <TableRow
+      className={cn(
+        emphasis
+          ? "border-t-2 border-primary/25 bg-primary/[0.07] hover:bg-primary/[0.07]"
+          : "border-t border-border bg-secondary/50 hover:bg-secondary/50",
+      )}
+    >
+      <TableCell className="whitespace-nowrap">
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              status === "open"
+                ? "bg-emerald-500"
+                : status === "closed"
+                  ? "bg-destructive"
+                  : "bg-primary",
+            )}
+          />
+          <span
+            className={cn(
+              "text-body-s",
+              emphasis ? "font-semibold text-foreground" : "font-medium text-foreground",
+            )}
+          >
+            {label}
+          </span>
+          <span className="text-body-xxs font-normal text-muted-foreground">
+            {count} {count === 1 ? "batch" : "batches"}
+          </span>
+        </span>
+      </TableCell>
+      <TableCell>
+        {status ? (
+          <Badge variant={status === "open" ? "success" : "destructive"}>
+            {BATCH_STATUS_LABELS[status]}
+          </Badge>
+        ) : (
+          <span className="text-body-xxs font-semibold tracking-wide text-primary uppercase">
+            All
+          </span>
+        )}
+      </TableCell>
+      <TableCell className={numberClass}>{totals.totalLots}</TableCell>
+      <TableCell className={numberClass}>{totals.approvedLots}</TableCell>
+      <TableCell className={numberClass}>{totals.rejectedLots}</TableCell>
+      <TableCell className={numberClass}>{totals.lotsWithoutBidder}</TableCell>
+      <TableCell
+        className={cn(
+          numberClass,
+          emphasis && "text-primary",
+        )}
+      >
+        {currency.format(totals.totalRevenue)}
+      </TableCell>
+      <TableCell />
+    </TableRow>
+  );
+}
+
+function BatchRow({
+  batch,
+  canUpdate,
+  canDelete,
+  onEdit,
+  onDelete,
+}: {
+  batch: BatchListItem;
+  canUpdate: boolean;
+  canDelete: boolean;
+  onEdit: (batch: BatchListItem) => void;
+  onDelete: (batch: BatchListItem) => void;
+}) {
+  return (
+    <TableRow>
+      <TableCell className="font-medium">{batch.name}</TableCell>
+      <TableCell>
+        <Badge variant={batch.status === "open" ? "success" : "destructive"}>
+          {BATCH_STATUS_LABELS[batch.status]}
+        </Badge>
+      </TableCell>
+      <TableCell className="text-right">{batch.totalLots}</TableCell>
+      <TableCell className="text-right">{batch.approvedLots}</TableCell>
+      <TableCell className="text-right">{batch.rejectedLots}</TableCell>
+      <TableCell className="text-right">{batch.lotsWithoutBidder}</TableCell>
+      <TableCell className="text-right">
+        <RevenueValue amount={batch.totalRevenue} />
+      </TableCell>
+      <TableCell>
+        <div className="flex items-center justify-end gap-1">
+          {canUpdate ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Edit ${batch.name}`}
+              onClick={() => onEdit(batch)}
+            >
+              <Pencil aria-hidden="true" className="size-3.5" />
+            </Button>
+          ) : null}
+          {canDelete ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Delete ${batch.name}`}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => onDelete(batch)}
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+            </Button>
+          ) : null}
+          {!canUpdate && !canDelete ? (
+            <span className="text-body-xxs text-muted-foreground">View only</span>
+          ) : null}
+        </div>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -804,7 +972,7 @@ export function ReportsManager({
         </div>
 
         <div className="grid w-full gap-2 sm:flex sm:flex-wrap sm:items-end lg:w-auto">
-          <div className="w-full sm:w-56">
+          <div className="w-full sm:w-80">
             <Label htmlFor={ownerFilterId} className="mb-1.5">
               Product owner
             </Label>
@@ -814,7 +982,11 @@ export function ReportsManager({
                 setOwnerFilter(typeof value === "string" ? value : ALL_OWNERS)
               }
             >
-              <SelectTrigger id={ownerFilterId} className="h-9 w-full">
+              <SelectTrigger
+                id={ownerFilterId}
+                title={selectedOwnerLabel}
+                className="h-9 w-full whitespace-nowrap"
+              >
                 <SelectValue>
                   {(value) =>
                     value === ALL_OWNERS || typeof value !== "string"
@@ -891,7 +1063,7 @@ export function ReportsManager({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Building2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
-          <span className="truncate text-body-s font-semibold text-foreground">
+          <span className="break-words text-body-s font-semibold text-foreground">
             {selectedOwnerLabel}
           </span>
           {statusFilter !== ALL_STATUSES ? (
@@ -958,11 +1130,11 @@ export function ReportsManager({
           ) : null}
         </Empty>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader>
-                <TableRow>
+              <TableHeader className="bg-secondary/30 [&_th]:h-10 [&_th]:text-body-xxs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
+                <TableRow className="hover:bg-transparent">
                   <TableHead>Batch</TableHead>
                   <TableHead>Bid type</TableHead>
                   <TableHead className="text-right">Total lots</TableHead>
@@ -974,53 +1146,45 @@ export function ReportsManager({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {batches.map((batch) => (
-                  <TableRow key={batch.id}>
-                    <TableCell className="font-medium">{batch.name}</TableCell>
-                    <TableCell>
-                      <Badge variant={batch.status === "open" ? "success" : "destructive"}>
-                        {BATCH_STATUS_LABELS[batch.status]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">{batch.totalLots}</TableCell>
-                    <TableCell className="text-right">{batch.approvedLots}</TableCell>
-                    <TableCell className="text-right">{batch.rejectedLots}</TableCell>
-                    <TableCell className="text-right">{batch.lotsWithoutBidder}</TableCell>
-                    <TableCell className="text-right">
-                      <RevenueValue amount={batch.totalRevenue} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1">
-                        {canUpdate ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Edit ${batch.name}`}
-                            onClick={() => setFormDialog({ mode: "edit", batch })}
-                          >
-                            <Pencil aria-hidden="true" className="size-3.5" />
-                          </Button>
-                        ) : null}
-                        {canDelete ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Delete ${batch.name}`}
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => setDeleteTarget(batch)}
-                          >
-                            <Trash2 aria-hidden="true" className="size-3.5" />
-                          </Button>
-                        ) : null}
-                        {!canUpdate && !canDelete ? (
-                          <span className="text-body-xxs text-muted-foreground">View only</span>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {[
+                  { status: "open" as const, label: "Open subtotal" },
+                  { status: "closed" as const, label: "Closed subtotal" },
+                ].map((group) => {
+                  const groupBatches = batches.filter(
+                    (batch) => batch.status === group.status,
+                  );
+
+                  return (
+                    <Fragment key={group.status}>
+                      {groupBatches.map((batch) => (
+                        <BatchRow
+                          key={batch.id}
+                          batch={batch}
+                          canUpdate={canUpdate}
+                          canDelete={canDelete}
+                          onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
+                          onDelete={(target) => setDeleteTarget(target)}
+                        />
+                      ))}
+                      {groupBatches.length > 0 ? (
+                        <BatchTotalsRow
+                          label={group.label}
+                          totals={sumBatches(groupBatches)}
+                          count={groupBatches.length}
+                          status={group.status}
+                        />
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+                {statusFilter === ALL_STATUSES && batches.length > 0 ? (
+                  <BatchTotalsRow
+                    label="Grand total"
+                    totals={sumBatches(batches)}
+                    count={batches.length}
+                    emphasis
+                  />
+                ) : null}
               </TableBody>
             </Table>
           </div>
