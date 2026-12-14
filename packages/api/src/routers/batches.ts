@@ -6,7 +6,9 @@ import {
   BATCHES_COLLECTION,
   BATCH_STATUSES,
   LOT_BREAKDOWN_ERROR,
+  MAX_IMPORT_ROWS,
   sumLotBreakdown,
+  type BatchImportRow,
   type BatchListItem,
   type BatchStatus,
 } from "../batches";
@@ -49,6 +51,19 @@ const updateInput = z
     id: z.string().min(1),
   })
   .merge(z.object(metrics).partial());
+
+const importInput = z.object({
+  productOwnerId: z.string().min(1, "Product owner is required"),
+  rows: z
+    .array(
+      z.object({
+        ...metrics,
+        status: metrics.status.default("open"),
+      }),
+    )
+    .min(1, "Add at least one row")
+    .max(MAX_IMPORT_ROWS, `Import at most ${MAX_IMPORT_ROWS} rows at a time`),
+});
 
 function toObjectId(value: string, label: string) {
   if (!ObjectId.isValid(value)) {
@@ -155,6 +170,56 @@ export const batchesRouter = router({
       });
 
       return { id: String(result.insertedId) };
+    }),
+
+  /**
+   * CSV import. The client validates and previews rows first; every row is
+   * re-validated here, including the lot breakdown, before anything is saved.
+   */
+  importMany: permissionProcedure("create")
+    .input(importInput)
+    .mutation(async ({ ctx, input }) => {
+      const productOwnerId = toObjectId(input.productOwnerId, "Product owner");
+      const owner = await ctx.db
+        .collection(PRODUCT_OWNER_COLLECTION)
+        .findOne({ _id: productOwnerId }, { projection: { _id: 1 } });
+
+      if (!owner) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Product owner not found",
+        });
+      }
+
+      input.rows.forEach((row: BatchImportRow, index: number) => {
+        if (sumLotBreakdown(row) !== row.totalLots) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Row ${index + 1}: ${LOT_BREAKDOWN_ERROR}`,
+          });
+        }
+      });
+
+      const now = new Date();
+      const documents = input.rows.map((row) => ({
+        productOwnerId,
+        name: row.name.trim(),
+        totalLots: row.totalLots,
+        lotsWithoutBidder: row.lotsWithoutBidder,
+        rejectedLots: row.rejectedLots,
+        approvedLots: row.approvedLots,
+        totalRevenue: row.totalRevenue,
+        status: row.status,
+        createdBy: ctx.session.user.id,
+        createdAt: now,
+        updatedAt: now,
+      }));
+
+      const result = await ctx.db
+        .collection<Omit<BatchDocument, "_id">>(BATCHES_COLLECTION)
+        .insertMany(documents);
+
+      return { created: result.insertedCount };
     }),
 
   update: permissionProcedure("update")

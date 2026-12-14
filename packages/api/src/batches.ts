@@ -36,3 +36,16 @@ export type BatchListItem = {
   status: BatchStatus;
   createdAt: string;
 };
+
+/** A row accepted from a CSV import, already normalized by the client. */
+export type BatchImportRow = {
+  name: string;
+  totalLots: number;
+  approvedLots: number;
+  rejectedLots: number;
+  lotsWithoutBidder: number;
+  totalRevenue: number;
+  status: BatchStatus;
+};
+
+export const MAX_IMPORT_ROWS = 100;

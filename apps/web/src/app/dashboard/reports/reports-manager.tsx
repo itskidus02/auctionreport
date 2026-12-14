@@ -58,6 +58,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Boxes,
+  Building2,
   Check,
   CheckCircle2,
   Info,
@@ -65,11 +66,14 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useTRPC } from "@/utils/trpc";
+
+import { CsvImportDialog } from "./csv-import-dialog";
 
 const ALL_OWNERS = "all";
 const ALL_STATUSES = "all";
@@ -100,12 +104,6 @@ const currency = new Intl.NumberFormat(undefined, {
   style: "currency",
   currency: "USD",
 });
-
-const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-
-function formatDate(value: string) {
-  return dateFormatter.format(new Date(value));
-}
 
 function ownerName(owners: ProductOwnerListItem[], id: string) {
   return owners.find((owner) => owner.id === id)?.name ?? "Unknown owner";
@@ -194,6 +192,18 @@ function LotBreakdownIndicator({
       <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
       <span>{message}</span>
     </p>
+  );
+}
+
+function RevenueValue({ amount }: { amount: number }) {
+  if (amount <= 0) {
+    return <span className="text-muted-foreground">{currency.format(amount)}</span>;
+  }
+
+  return (
+    <span className="inline-flex items-center rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset">
+      {currency.format(amount)}
+    </span>
   );
 }
 
@@ -661,6 +671,7 @@ export function ReportsManager({
     { mode: "create" } | { mode: "edit"; batch: BatchListItem } | null
   >(null);
   const [deleteTarget, setDeleteTarget] = useState<BatchListItem | null>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
 
   const ownerFilterId = useId();
   const statusFilterId = useId();
@@ -726,6 +737,19 @@ export function ReportsManager({
     }),
   );
 
+  const importMany = useMutation(
+    trpc.batches.importMany.mutationOptions({
+      onSuccess: (result) => {
+        toast.success(
+          `Imported ${result.created} ${result.created === 1 ? "batch" : "batches"}`,
+        );
+        setIsImportOpen(false);
+        void queryClient.invalidateQueries({ queryKey: trpc.batches.list.pathKey() });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
   const isSaving = create.isPending || update.isPending;
 
   function handleSubmit(values: BatchFormValues) {
@@ -775,16 +799,12 @@ export function ReportsManager({
         <div>
           <h2 className="text-title-xs font-semibold text-foreground">Batches</h2>
           <p className="mt-1 text-body-s text-muted-foreground">
-            {batchesQuery.isPending
-              ? "Loading batches..."
-              : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}${
-                  filterSummary ? ` for ${filterSummary}` : ""
-                }`}
+            Auction batches grouped by product owner.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-end gap-2">
-          <div>
+        <div className="grid w-full gap-2 sm:flex sm:flex-wrap sm:items-end lg:w-auto">
+          <div className="w-full sm:w-56">
             <Label htmlFor={ownerFilterId} className="mb-1.5">
               Product owner
             </Label>
@@ -794,7 +814,7 @@ export function ReportsManager({
                 setOwnerFilter(typeof value === "string" ? value : ALL_OWNERS)
               }
             >
-              <SelectTrigger id={ownerFilterId} className="h-9 min-w-56">
+              <SelectTrigger id={ownerFilterId} className="h-9 w-full">
                 <SelectValue>
                   {(value) =>
                     value === ALL_OWNERS || typeof value !== "string"
@@ -814,7 +834,7 @@ export function ReportsManager({
             </Select>
           </div>
 
-          <div>
+          <div className="w-full sm:w-40">
             <Label htmlFor={statusFilterId} className="mb-1.5">
               Bid type
             </Label>
@@ -824,7 +844,7 @@ export function ReportsManager({
                 setStatusFilter(typeof value === "string" ? value : ALL_STATUSES)
               }
             >
-              <SelectTrigger id={statusFilterId} className="h-9 min-w-40">
+              <SelectTrigger id={statusFilterId} className="h-9 w-full">
                 <SelectValue>
                   {(value) =>
                     value === ALL_STATUSES || typeof value !== "string"
@@ -845,16 +865,46 @@ export function ReportsManager({
           </div>
 
           {canCreate ? (
-            <Button
-              type="button"
-              className="h-9 gap-2"
-              onClick={() => setFormDialog({ mode: "create" })}
-            >
-              <Plus aria-hidden="true" className="size-4" />
-              New batch
-            </Button>
+            <div className="flex w-full gap-2 sm:w-auto">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 flex-1 gap-2 sm:flex-none"
+                onClick={() => setIsImportOpen(true)}
+              >
+                <Upload aria-hidden="true" className="size-4" />
+                Import CSV
+              </Button>
+              <Button
+                type="button"
+                className="h-9 flex-1 gap-2 sm:flex-none"
+                onClick={() => setFormDialog({ mode: "create" })}
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                New batch
+              </Button>
+            </div>
           ) : null}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Building2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          <span className="truncate text-body-s font-semibold text-foreground">
+            {selectedOwnerLabel}
+          </span>
+          {statusFilter !== ALL_STATUSES ? (
+            <Badge variant={statusFilter === "open" ? "success" : "destructive"}>
+              {selectedStatusLabel}
+            </Badge>
+          ) : null}
+        </div>
+        <p className="text-body-xs text-muted-foreground">
+          {batchesQuery.isPending
+            ? "Loading batches..."
+            : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
+        </p>
       </div>
 
       {batchesQuery.isPending ? (
@@ -914,26 +964,19 @@ export function ReportsManager({
               <TableHeader>
                 <TableRow>
                   <TableHead>Batch</TableHead>
-                  <TableHead>Product owner</TableHead>
                   <TableHead>Bid type</TableHead>
                   <TableHead className="text-right">Total lots</TableHead>
                   <TableHead className="text-right">Approved</TableHead>
                   <TableHead className="text-right">Rejected</TableHead>
                   <TableHead className="text-right">No bidder</TableHead>
                   <TableHead className="text-right">Revenue</TableHead>
-                  <TableHead className="text-right">Created</TableHead>
                   <TableHead className="w-32 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {batches.map((batch) => (
                   <TableRow key={batch.id}>
-                    <TableCell className="font-medium">
-                      <span className="block max-w-52 truncate">{batch.name}</span>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {batchOwnerName(batch)}
-                    </TableCell>
+                    <TableCell className="font-medium">{batch.name}</TableCell>
                     <TableCell>
                       <Badge variant={batch.status === "open" ? "success" : "destructive"}>
                         {BATCH_STATUS_LABELS[batch.status]}
@@ -944,10 +987,7 @@ export function ReportsManager({
                     <TableCell className="text-right">{batch.rejectedLots}</TableCell>
                     <TableCell className="text-right">{batch.lotsWithoutBidder}</TableCell>
                     <TableCell className="text-right">
-                      {currency.format(batch.totalRevenue)}
-                    </TableCell>
-                    <TableCell className="text-right text-muted-foreground">
-                      {formatDate(batch.createdAt)}
+                      <RevenueValue amount={batch.totalRevenue} />
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-end gap-1">
@@ -996,6 +1036,16 @@ export function ReportsManager({
           isSaving={isSaving}
           onClose={() => setFormDialog(null)}
           onSubmit={handleSubmit}
+        />
+      ) : null}
+
+      {isImportOpen ? (
+        <CsvImportDialog
+          owners={owners}
+          defaultOwnerId={ownerFilter === ALL_OWNERS ? "" : ownerFilter}
+          isImporting={importMany.isPending}
+          onClose={() => setIsImportOpen(false)}
+          onImport={(input) => importMany.mutate(input)}
         />
       ) : null}
 
