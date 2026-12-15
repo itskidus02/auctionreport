@@ -17,7 +17,7 @@ function TabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        "inline-flex w-fit items-center gap-1 rounded-lg bg-secondary/60 p-1 text-muted-foreground",
+        "scrollbar-hide inline-flex w-fit max-w-full items-center justify-start gap-1 overflow-x-auto rounded-lg bg-secondary/60 p-1 text-muted-foreground",
         className,
       )}
       {...props}
@@ -32,7 +32,7 @@ function TabsTrigger({
   return (
     <TabsPrimitive.Tab
       className={cn(
-        "inline-flex h-7 items-center justify-center rounded-md px-3 text-body-s font-medium whitespace-nowrap transition-all outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 data-[active]:bg-card data-[active]:text-foreground data-[active]:shadow-sm",
+        "inline-flex h-7 shrink-0 items-center justify-center rounded-md px-2.5 text-body-s font-medium whitespace-nowrap transition-all outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 data-[active]:bg-card data-[active]:text-foreground data-[active]:shadow-sm sm:px-3",
         className,
       )}
       {...props}

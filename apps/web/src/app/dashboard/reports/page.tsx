@@ -47,7 +47,7 @@ export default async function ReportsPage() {
           </span>
         </div>
 
-        <section className="mt-6 rounded-2xl border border-border bg-card p-6">
+        <section className="mt-6 rounded-2xl border border-border bg-card p-4 sm:p-6">
           {canRead ? <ReportsManager canCreate={access.permissions.create} canRead={canRead} canUpdate={access.permissions.update} canDelete={access.permissions.delete} /> : (
             <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
               <span className="flex size-12 items-center justify-center rounded-xl bg-secondary text-muted-foreground">

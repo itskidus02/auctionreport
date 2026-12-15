@@ -2,19 +2,27 @@ import { cn } from "@auctionreport/ui/lib/utils";
 
 interface AuctionIconProps {
   className?: string;
+  /**
+   * Explicit dimensions for nested SVG contexts (axis ticks, treemap labels),
+   * where CSS size utilities on an inner <svg> are not reliable.
+   */
+  width?: number;
+  height?: number;
 }
 
 /**
  * Custom auction brand icon used wherever money is displayed. Uses
  * `currentColor` so it inherits Tailwind text-* colour classes.
  */
-export function FintrackIcon({ className }: AuctionIconProps) {
+export function FintrackIcon({ className, width, height }: AuctionIconProps) {
   return (
     <svg
       // Tight viewBox: paths span x:134-341, y:119-336 + half stroke-width (21px) padding
       viewBox="113 98 249 259"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
+      width={width}
+      height={height}
       className={cn("inline-block", className)}
       fill="none"
       stroke="currentColor"

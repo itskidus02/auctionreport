@@ -32,14 +32,14 @@ import {
 
 import { useTRPC } from "@/utils/trpc";
 
-const currency = new Intl.NumberFormat(undefined, {
-  style: "currency",
-  currency: "USD",
+import { FintrackIcon } from "@/components/fintrack-icon";
+
+const amount = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
 
-const compactCurrency = new Intl.NumberFormat(undefined, {
-  style: "currency",
-  currency: "USD",
+const compactAmount = new Intl.NumberFormat(undefined, {
   notation: "compact",
   maximumFractionDigits: 1,
 });
@@ -73,16 +73,74 @@ type TooltipEntry = {
   color?: string;
 };
 
+function Money({
+  value,
+  compact = false,
+  iconClassName = "size-3",
+}: {
+  value: number;
+  compact?: boolean;
+  iconClassName?: string;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <FintrackIcon className={iconClassName} />
+      {compact ? compactAmount.format(value) : amount.format(value)}
+    </span>
+  );
+}
+
+/**
+ * Axis tick that draws the custom money icon next to a compact amount instead
+ * of a `$` glyph. Recharts passes x/y, payload, and textAnchor.
+ */
+function MoneyTick({
+  x = 0,
+  y = 0,
+  payload,
+  textAnchor = "middle",
+}: {
+  x?: number;
+  y?: number;
+  payload?: { value?: number | string };
+  textAnchor?: "start" | "middle" | "end";
+}) {
+  const raw = payload?.value;
+  const value = typeof raw === "number" ? raw : Number(raw ?? 0);
+  const label = compactAmount.format(Number.isFinite(value) ? value : 0);
+  const textWidth = label.length * 6.2;
+  const iconSize = 10;
+  const gap = 4;
+  const total = textWidth + gap + iconSize;
+  const start =
+    textAnchor === "start" ? 0 : textAnchor === "end" ? -total : -total / 2;
+
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <g transform={`translate(${start},${-iconSize})`}>
+        <FintrackIcon
+          width={iconSize}
+          height={iconSize}
+          className="text-muted-foreground"
+        />
+      </g>
+      <text x={start + iconSize + gap} y={0} fontSize={11} fill="var(--muted-foreground)">
+        {label}
+      </text>
+    </g>
+  );
+}
+
 function ChartTooltipContent({
   active,
   payload,
   label,
-  valueFormatter = (value: number) => currency.format(value),
+  valueFormatter,
 }: {
   active?: boolean;
   payload?: TooltipEntry[];
   label?: string | number;
-  valueFormatter?: (value: number) => string;
+  valueFormatter?: (value: number) => ReactNode;
 }) {
   if (!active || !payload?.length) {
     return null;
@@ -103,9 +161,15 @@ function ChartTooltipContent({
             />
             <span className="text-muted-foreground">{entry.name}</span>
             <span className="ml-auto font-medium tabular-nums text-foreground">
-              {typeof entry.value === "number"
-                ? valueFormatter(entry.value)
-                : entry.value}
+              {typeof entry.value === "number" ? (
+                valueFormatter ? (
+                  valueFormatter(entry.value)
+                ) : (
+                  <Money value={entry.value} />
+                )
+              ) : (
+                entry.value
+              )}
             </span>
           </div>
         ))}
@@ -149,14 +213,17 @@ function TreemapCell({ x, y, width, height, name, value, index }: TreemapNode) {
           >
             {name.length > maxChars ? `${name.slice(0, maxChars)}…` : name}
           </text>
+          <g transform={`translate(${x + 8},${y + 24})`}>
+            <FintrackIcon width={10} height={10} className="text-primary-foreground" />
+          </g>
           <text
-            x={x + 8}
+            x={x + 22}
             y={y + 34}
             fill="var(--primary-foreground)"
             fontSize={10}
             opacity={0.85}
           >
-            {compactCurrency.format(value)}
+            {compactAmount.format(value)}
           </text>
         </>
       ) : null}
@@ -171,7 +238,7 @@ function ChartCard({
   className,
 }: {
   title: string;
-  description: string;
+  description: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -222,7 +289,7 @@ function KpiCard({
   trendColor = "var(--chart-2)",
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   hint: string;
   icon: typeof FileText;
   trend?: number[];
@@ -406,7 +473,7 @@ export function VisualizedData() {
 
     const binSize = max / binCount;
     const bins = Array.from({ length: binCount }, (_, index) => ({
-      range: `${compactCurrency.format(index * binSize)}–${compactCurrency.format(
+      range: `${compactAmount.format(index * binSize)}–${compactAmount.format(
         (index + 1) * binSize,
       )}`,
       count: 0,
@@ -462,7 +529,7 @@ export function VisualizedData() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Disposal revenue"
-          value={compactCurrency.format(disposalRevenue)}
+          value={<Money value={disposalRevenue} compact iconClassName="size-4" />}
           hint={`${batches.length} batches · ${compactNumber.format(totalLots)} lots`}
           icon={FileText}
           trend={disposalTrend}
@@ -470,7 +537,7 @@ export function VisualizedData() {
         />
         <KpiCard
           label="Bid document revenue"
-          value={compactCurrency.format(bidDocumentRevenue)}
+          value={<Money value={bidDocumentRevenue} compact iconClassName="size-4" />}
           hint={`${bidDocuments.length} batches · purchase × 100`}
           icon={BarChart3}
           trend={bidDocumentTrend}
@@ -486,7 +553,13 @@ export function VisualizedData() {
         />
         <KpiCard
           label="Combined revenue"
-          value={compactCurrency.format(disposalRevenue + bidDocumentRevenue)}
+          value={
+            <Money
+              value={disposalRevenue + bidDocumentRevenue}
+              compact
+              iconClassName="size-4"
+            />
+          }
           hint="Disposal + bid document, no VAT"
           icon={BarChart3}
           trend={combinedTrend}
@@ -494,10 +567,11 @@ export function VisualizedData() {
         />
       </div>
 
-      <div className="grid gap-3 xl:grid-cols-2">
+      <div className="grid gap-3 xl:grid-cols-4">
         <ChartCard
           title="Combined revenue by product owner"
           description="Top 8 owners by combined disposal and bid document revenue."
+          className="xl:col-span-2"
         >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
@@ -508,10 +582,9 @@ export function VisualizedData() {
               <CartesianGrid horizontal={false} stroke="var(--border)" strokeDasharray="3 3" />
               <XAxis
                 type="number"
-                tick={axisTick()}
+                tick={<MoneyTick />}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(value: number) => compactCurrency.format(value)}
               />
               <YAxis
                 type="category"
@@ -582,8 +655,46 @@ export function VisualizedData() {
         </ChartCard>
 
         <ChartCard
+          title="Revenue mix"
+          description={
+            <span className="inline-flex flex-wrap items-center gap-x-1.5">
+              Disposal <Money value={disposalRevenue} compact />
+              <span aria-hidden="true">·</span>
+              Bid document <Money value={bidDocumentRevenue} compact />
+            </span>
+          }
+        >
+          {hasRevenueMix ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Tooltip content={<ChartTooltipContent />} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                <Pie
+                  data={revenueMix}
+                  dataKey="value"
+                  nameKey="name"
+                  innerRadius="52%"
+                  outerRadius="78%"
+                  paddingAngle={2}
+                  strokeWidth={0}
+                >
+                  {revenueMix.map((entry) => (
+                    <Cell key={entry.name} fill={entry.color} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+          ) : (
+            <p className="flex h-full items-center justify-center text-body-s text-muted-foreground">
+              No revenue recorded yet.
+            </p>
+          )}
+        </ChartCard>
+
+        <ChartCard
           title="Lot outcomes by owner"
           description="Approved, rejected, and no-bidder lots per product owner."
+          className="xl:col-span-2"
         >
           {lotOutcomesByOwner.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -647,6 +758,7 @@ export function VisualizedData() {
 
         <ChartCard
           title="Revenue by bid type"
+          className="xl:col-span-2"
           description="Open versus closed batches for each revenue stream."
         >
           <ResponsiveContainer width="100%" height="100%">
@@ -657,11 +769,10 @@ export function VisualizedData() {
               <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
               <XAxis dataKey="name" tick={axisTick()} tickLine={false} axisLine={false} />
               <YAxis
-                tick={axisTick()}
+                tick={<MoneyTick />}
                 tickLine={false}
                 axisLine={false}
                 width={64}
-                tickFormatter={(value: number) => compactCurrency.format(value)}
               />
               <Tooltip
                 cursor={{ fill: "var(--secondary)" }}
@@ -681,6 +792,7 @@ export function VisualizedData() {
 
         <ChartCard
           title="Top batches by revenue"
+          className="xl:col-span-2"
           description="The 8 highest-earning batches across both revenue streams."
         >
           {topBatches.length > 0 ? (
@@ -697,10 +809,9 @@ export function VisualizedData() {
                 />
                 <XAxis
                   type="number"
-                  tick={axisTick()}
+                  tick={<MoneyTick />}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(value: number) => compactCurrency.format(value)}
                 />
                 <YAxis
                   type="category"
@@ -739,38 +850,8 @@ export function VisualizedData() {
         </ChartCard>
 
         <ChartCard
-          title="Revenue mix"
-          description={`Disposal ${compactCurrency.format(disposalRevenue)} · Bid document ${compactCurrency.format(bidDocumentRevenue)}.`}
-        >
-          {hasRevenueMix ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Tooltip content={<ChartTooltipContent />} />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                <Pie
-                  data={revenueMix}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius="52%"
-                  outerRadius="78%"
-                  paddingAngle={2}
-                  strokeWidth={0}
-                >
-                  {revenueMix.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
-          ) : (
-            <p className="flex h-full items-center justify-center text-body-s text-muted-foreground">
-              No revenue recorded yet.
-            </p>
-          )}
-        </ChartCard>
-
-        <ChartCard
           title="Revenue share by owner"
+          className="xl:col-span-2"
           description="Treemap of combined revenue; each tile is one product owner."
         >
           <ResponsiveContainer width="100%" height="100%">
@@ -789,6 +870,7 @@ export function VisualizedData() {
 
         <ChartCard
           title="Disposal revenue distribution"
+          className="xl:col-span-2"
           description="How many batches fall into each revenue range."
         >
           {disposalHistogram.length > 0 ? (
@@ -841,6 +923,7 @@ export function VisualizedData() {
 
         <ChartCard
           title="VAT impact"
+          className="xl:col-span-2"
           description={`Recorded vs VAT-inclusive disposal revenue (${Math.round(
             VAT_RATE * 100,
           )}%).`}
@@ -859,10 +942,9 @@ export function VisualizedData() {
                 />
                 <XAxis
                   type="number"
-                  tick={axisTick()}
+                  tick={<MoneyTick />}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(value: number) => compactCurrency.format(value)}
                 />
                 <YAxis
                   type="category"
