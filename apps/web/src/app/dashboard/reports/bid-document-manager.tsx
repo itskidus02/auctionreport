@@ -113,20 +113,32 @@ function summarizeBatches(batches: BidDocumentBatchListItem[]): BidDocumentTotal
   );
 }
 
-function RevenueValue({ amount }: { amount: number }) {
-  if (amount <= 0) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+function RevenueValue({ amount, max }: { amount: number; max?: number }) {
+  const percent = max && max > 0 ? Math.min(100, (amount / max) * 100) : 0;
+
+  return (
+    <span className="inline-flex flex-col items-end gap-1">
+      <span
+        className={
+          amount <= 0
+            ? "inline-flex items-center gap-1.5 text-muted-foreground"
+            : "inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset"
+        }
+      >
         <FintrackIcon className="size-3.5" />
         {amountFormatter.format(amount)}
       </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset">
-      <FintrackIcon className="size-3.5" />
-      {amountFormatter.format(amount)}
+      {max !== undefined ? (
+        <span
+          aria-hidden="true"
+          className="block h-1 w-20 overflow-hidden rounded-full bg-secondary"
+        >
+          <span
+            className="block h-full rounded-full bg-emerald-500/70"
+            style={{ width: `${amount > 0 ? Math.max(percent, 3) : 0}%` }}
+          />
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -629,6 +641,7 @@ export function BidDocumentManager({
   const batches = listQuery.data ?? [];
   const owners = ownersQuery.data ?? [];
   const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
+  const maxRevenue = Math.max(...batches.map((batch) => batch.revenue), 0);
 
   const create = useMutation(
     trpc.bidDocumentBatches.create.mutationOptions({
@@ -932,7 +945,7 @@ export function BidDocumentManager({
                             {amountFormatter.format(batch.totalPurchase)}
                           </TableCell>
                           <TableCell className="text-right">
-                            <RevenueValue amount={batch.revenue} />
+                            <RevenueValue amount={batch.revenue} max={maxRevenue} />
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center justify-end gap-1">

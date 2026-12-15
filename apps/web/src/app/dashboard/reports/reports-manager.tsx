@@ -4,6 +4,7 @@ import {
   BATCH_STATUSES,
   BATCH_STATUS_LABELS,
   LOT_BREAKDOWN_ERROR,
+  VAT_RATE,
   type BatchListItem,
   type BatchStatus,
 } from "@auctionreport/api/batches";
@@ -83,6 +84,7 @@ import { useTRPC } from "@/utils/trpc";
 import { FintrackIcon } from "@/components/fintrack-icon";
 import { BidDocumentManager } from "./bid-document-manager";
 import { CsvImportDialog } from "./csv-import-dialog";
+import { VisualizedData } from "./visualized-data";
 
 const ALL_OWNERS = "all";
 const ALL_STATUSES = "all";
@@ -113,9 +115,6 @@ const amountFormatter = new Intl.NumberFormat(undefined, {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
-
-/** VAT applied when the table's VAT toggle is on. */
-const VAT_RATE = 0.15;
 
 function addVat(amount: number) {
   return amount * (1 + VAT_RATE);
@@ -214,32 +213,40 @@ function LotBreakdownIndicator({
 function RevenueValue({
   amount,
   withVat = false,
+  max,
 }: {
   amount: number;
   withVat?: boolean;
+  max?: number;
 }) {
   const displayed = withVat ? addVat(amount) : amount;
   const title = withVat ? `Includes ${Math.round(VAT_RATE * 100)}% VAT` : undefined;
+  const percent = max && max > 0 ? Math.min(100, (amount / max) * 100) : 0;
 
-  if (displayed <= 0) {
-    return (
+  return (
+    <span className="inline-flex flex-col items-end gap-1">
       <span
         title={title}
-        className="inline-flex items-center gap-1.5 text-muted-foreground"
+        className={
+          displayed <= 0
+            ? "inline-flex items-center gap-1.5 text-muted-foreground"
+            : "inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset"
+        }
       >
         <FintrackIcon className="size-3.5" />
         {amountFormatter.format(displayed)}
       </span>
-    );
-  }
-
-  return (
-    <span
-      title={title}
-      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-body-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 ring-inset"
-    >
-      <FintrackIcon className="size-3.5" />
-      {amountFormatter.format(displayed)}
+      {max !== undefined ? (
+        <span
+          aria-hidden="true"
+          className="block h-1 w-20 overflow-hidden rounded-full bg-secondary"
+        >
+          <span
+            className="block h-full rounded-full bg-emerald-500/70"
+            style={{ width: `${amount > 0 ? Math.max(percent, 3) : 0}%` }}
+          />
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -364,6 +371,7 @@ function BatchRow({
   canUpdate,
   canDelete,
   withVat,
+  maxRevenue,
   onEdit,
   onDelete,
 }: {
@@ -371,6 +379,7 @@ function BatchRow({
   canUpdate: boolean;
   canDelete: boolean;
   withVat: boolean;
+  maxRevenue: number;
   onEdit: (batch: BatchListItem) => void;
   onDelete: (batch: BatchListItem) => void;
 }) {
@@ -387,7 +396,11 @@ function BatchRow({
       <TableCell className="text-right">{batch.rejectedLots}</TableCell>
       <TableCell className="text-right">{batch.lotsWithoutBidder}</TableCell>
       <TableCell className="text-right">
-        <RevenueValue amount={batch.totalRevenue} withVat={withVat} />
+        <RevenueValue
+          amount={batch.totalRevenue}
+          withVat={withVat}
+          max={maxRevenue}
+        />
       </TableCell>
       <TableCell>
         <div className="flex items-center justify-end gap-1">
@@ -920,6 +933,10 @@ export function ReportsManager({
 
   const owners = ownersQuery.data ?? [];
   const batches = batchesQuery.data ?? [];
+  const maxBatchRevenue = Math.max(
+    ...batches.map((batch) => batch.totalRevenue),
+    0,
+  );
 
   const ownerNames = useMemo(
     () => new Map(owners.map((owner) => [owner.id, owner.name])),
@@ -1024,6 +1041,7 @@ export function ReportsManager({
       <TabsList>
         <TabsTrigger value="disposal">Disposal revenue</TabsTrigger>
         <TabsTrigger value="bidDocument">Bid document revenue</TabsTrigger>
+        <TabsTrigger value="visualized">Visualized data</TabsTrigger>
       </TabsList>
 
       <TabsContent value="disposal" className="mt-4 space-y-5">
@@ -1238,6 +1256,7 @@ export function ReportsManager({
                           canUpdate={canUpdate}
                           canDelete={canDelete}
                           withVat={showVat}
+                          maxRevenue={maxBatchRevenue}
                           onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
                           onDelete={(target) => setDeleteTarget(target)}
                         />
@@ -1309,6 +1328,10 @@ export function ReportsManager({
           canUpdate={canUpdate}
           canDelete={canDelete}
         />
+      </TabsContent>
+
+      <TabsContent value="visualized" className="mt-4">
+        <VisualizedData />
       </TabsContent>
     </Tabs>
   );

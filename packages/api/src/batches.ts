@@ -15,6 +15,9 @@ export const BATCH_STATUS_LABELS: Record<BatchStatus, string> = {
 export const LOT_BREAKDOWN_ERROR =
   "Approved lots, rejected lots, and lots without bidder must add up to total lots.";
 
+/** VAT rate applied when the disposal table's VAT toggle is on. */
+export const VAT_RATE = 0.15;
+
 /** Approved + rejected + no bidder always has to equal total lots. */
 export function sumLotBreakdown(counts: {
   approvedLots: number;
