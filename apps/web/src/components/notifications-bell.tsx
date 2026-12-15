@@ -132,7 +132,7 @@ export function NotificationsBell() {
         ) : null}
       </PopoverTrigger>
 
-      <PopoverContent className="w-80 overflow-hidden p-0">
+      <PopoverContent side="top" align="start" className="w-80 overflow-hidden p-0">
         <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
           <p className="text-body-s font-semibold text-foreground">Notifications</p>
           {unreadCount > 0 ? (

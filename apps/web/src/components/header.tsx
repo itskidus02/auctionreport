@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { Logo } from "./logo";
-import { NotificationsBell } from "./notifications-bell";
 import UserMenu from "./user-menu";
 
 const links = [
@@ -16,8 +15,9 @@ const links = [
 export default function Header() {
   const pathname = usePathname();
 
-  // The sign-in page is intentionally chrome-free.
-  if (pathname === "/login") {
+  // The sign-in page is intentionally chrome-free, and the dashboard has its
+  // own full-height sidebar layout with no top header.
+  if (pathname === "/login" || pathname.startsWith("/dashboard")) {
     return null;
   }
 
@@ -58,7 +58,6 @@ export default function Header() {
         </div>
 
         <div className="flex items-center gap-2">
-          {pathname.startsWith("/dashboard") ? <NotificationsBell /> : null}
           <UserMenu />
         </div>
       </div>

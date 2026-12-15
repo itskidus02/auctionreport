@@ -24,7 +24,7 @@ export default async function TicketsPage() {
 
   return (
     <main className="flex-1 bg-secondary/50">
-      <div className="mx-auto w-full max-w-[96rem] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <div className="w-full px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-eyebrow-m font-semibold tracking-[0.16em] text-primary uppercase">
