@@ -9,9 +9,17 @@ import {
   CardTitle,
 } from "@auctionreport/ui/components/card";
 import { Skeleton } from "@auctionreport/ui/components/skeleton";
+import { Label } from "@auctionreport/ui/components/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@auctionreport/ui/components/select";
 import { useQuery } from "@tanstack/react-query";
 import { Files } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
@@ -64,6 +72,9 @@ const TREEMAP_COLORS = [
   "var(--chart-3)",
   "var(--chart-5)",
 ];
+
+const ALL_MANAGERS = "all";
+const UNASSIGNED_MANAGER = "unassigned";
 
 type TooltipEntry = {
   name?: string | number;
@@ -134,13 +145,19 @@ function ChartTooltipContent({
   payload,
   label,
   valueFormatter,
+  hiddenSeries,
 }: {
   active?: boolean;
   payload?: TooltipEntry[];
   label?: string | number;
   valueFormatter?: (value: number) => ReactNode;
+  hiddenSeries?: string[];
 }) {
-  if (!active || !payload?.length) {
+  const entries = hiddenSeries
+    ? (payload ?? []).filter((entry) => !hiddenSeries.includes(String(entry.name)))
+    : (payload ?? []);
+
+  if (!active || entries.length === 0) {
     return null;
   }
 
@@ -150,7 +167,7 @@ function ChartTooltipContent({
         <p className="mb-1 font-semibold text-foreground">{label}</p>
       ) : null}
       <div className="space-y-0.5">
-        {payload.map((entry, index) => (
+        {entries.map((entry, index) => (
           <div key={`${entry.name}-${index}`} className="flex items-center gap-2">
             <span
               aria-hidden="true"
@@ -304,17 +321,24 @@ function Ring({
 
 export function VisualizedData() {
   const trpc = useTRPC();
+  const [managerFilter, setManagerFilter] = useState<string>(ALL_MANAGERS);
+  const managerFilterId = useId();
 
   const ownersQuery = useQuery(trpc.productOwners.list.queryOptions());
+  const managersQuery = useQuery(trpc.projectManagers.list.queryOptions());
   const batchesQuery = useQuery(trpc.batches.list.queryOptions());
   const bidDocumentsQuery = useQuery(trpc.bidDocumentBatches.list.queryOptions());
 
   const isPending =
-    ownersQuery.isPending || batchesQuery.isPending || bidDocumentsQuery.isPending;
+    ownersQuery.isPending ||
+    managersQuery.isPending ||
+    batchesQuery.isPending ||
+    bidDocumentsQuery.isPending;
 
   const owners = ownersQuery.data ?? [];
-  const batches = batchesQuery.data ?? [];
-  const bidDocuments = bidDocumentsQuery.data ?? [];
+  const managers = managersQuery.data ?? [];
+  const allBatches = batchesQuery.data ?? [];
+  const allBidDocuments = bidDocumentsQuery.data ?? [];
 
   if (isPending) {
     return (
@@ -325,6 +349,35 @@ export function VisualizedData() {
       </div>
     );
   }
+
+  const ownerManagerIds = new Map(
+    owners.map((owner) => [owner.id, owner.projectManagerId]),
+  );
+  const managerNames = new Map(managers.map((manager) => [manager.id, manager.name]));
+  const managerLabel = (id: string) =>
+    id === UNASSIGNED_MANAGER ? "Unassigned" : (managerNames.get(id) ?? "Unassigned");
+  const managerOfOwner = (ownerId: string | null | undefined) => {
+    if (!ownerId) {
+      return UNASSIGNED_MANAGER;
+    }
+
+    return ownerManagerIds.get(ownerId) ?? UNASSIGNED_MANAGER;
+  };
+
+  // The general charts respect the manager filter; the manager charts below
+  // always show every manager so they can double as filter controls.
+  const batches =
+    managerFilter === ALL_MANAGERS
+      ? allBatches
+      : allBatches.filter(
+          (batch) => managerOfOwner(batch.productOwnerId) === managerFilter,
+        );
+  const bidDocuments =
+    managerFilter === ALL_MANAGERS
+      ? allBidDocuments
+      : allBidDocuments.filter(
+          (batch) => managerOfOwner(batch.productOwnerId) === managerFilter,
+        );
 
   const disposalRevenue = batches.reduce((sum, batch) => sum + batch.totalRevenue, 0);
   const bidDocumentRevenue = bidDocuments.reduce((sum, batch) => sum + batch.revenue, 0);
@@ -495,8 +548,75 @@ export function VisualizedData() {
       .reduce((sum, batch) => sum + batch.revenue, 0),
   }));
 
+  // --- Project manager views (always computed from every batch) ---
+  const managerKeys = [...managers.map((manager) => manager.id), UNASSIGNED_MANAGER];
+  const managerRevenue = new Map<string, { disposal: number; bidDocument: number }>();
+
+  for (const batch of allBatches) {
+    const key = managerOfOwner(batch.productOwnerId);
+    const entry = managerRevenue.get(key) ?? { disposal: 0, bidDocument: 0 };
+    entry.disposal += batch.totalRevenue;
+    managerRevenue.set(key, entry);
+  }
+
+  for (const batch of allBidDocuments) {
+    const key = managerOfOwner(batch.productOwnerId);
+    const entry = managerRevenue.get(key) ?? { disposal: 0, bidDocument: 0 };
+    entry.bidDocument += batch.revenue;
+    managerRevenue.set(key, entry);
+  }
+
+  const managerChartData = managerKeys
+    .map((id) => ({
+      managerId: id,
+      name: managerLabel(id),
+      ...(managerRevenue.get(id) ?? { disposal: 0, bidDocument: 0 }),
+    }))
+    .filter((entry) => entry.disposal + entry.bidDocument > 0)
+    .sort(
+      (a, b) => b.disposal + b.bidDocument - (a.disposal + a.bidDocument),
+    );
+
+  function selectManager(value: string) {
+    setManagerFilter(value);
+  }
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Label
+          htmlFor={managerFilterId}
+          className="text-body-xs text-muted-foreground"
+        >
+          Project manager
+        </Label>
+        <Select
+          value={managerFilter}
+          onValueChange={(value) =>
+            selectManager(typeof value === "string" ? value : ALL_MANAGERS)
+          }
+        >
+          <SelectTrigger id={managerFilterId} className="h-9 w-full sm:w-64">
+            <SelectValue>
+              {(value) =>
+                value === ALL_MANAGERS || typeof value !== "string"
+                  ? "All project managers"
+                  : managerLabel(value)
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_MANAGERS}>All project managers</SelectItem>
+            {managers.map((manager) => (
+              <SelectItem key={manager.id} value={manager.id}>
+                {manager.name}
+              </SelectItem>
+            ))}
+            <SelectItem value={UNASSIGNED_MANAGER}>Unassigned</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
       <div className="space-y-3">
         <div className="rounded-2xl bg-primary p-5 text-primary-foreground sm:p-6 lg:p-8">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
@@ -1044,6 +1164,71 @@ export function VisualizedData() {
             </p>
           )}
         </ChartCard>
+
+        <ChartCard
+          title="Revenue by project manager"
+          description="Disposal and bid document revenue per manager. Click a bar to filter."
+          className="xl:col-span-2"
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              layout="vertical"
+              data={managerChartData}
+              margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
+            >
+              <CartesianGrid
+                horizontal={false}
+                stroke="var(--border)"
+                strokeDasharray="3 3"
+              />
+              <XAxis type="number" tick={<MoneyTick />} tickLine={false} axisLine={false} />
+              <YAxis
+                type="category"
+                dataKey="name"
+                tick={axisTick()}
+                tickLine={false}
+                axisLine={false}
+                width={160}
+              />
+              <Tooltip
+                cursor={{ fill: "var(--secondary)" }}
+                content={<ChartTooltipContent />}
+              />
+              <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+              <Bar
+                dataKey="disposal"
+                name="Disposal"
+                stackId="manager"
+                fill={COLORS.disposal}
+                radius={[4, 0, 0, 4]}
+                cursor="pointer"
+                onClick={(entry) => {
+                  const managerId = (entry as { managerId?: string } | null)
+                    ?.managerId;
+                  if (managerId) {
+                    selectManager(managerId);
+                  }
+                }}
+              />
+              <Bar
+                dataKey="bidDocument"
+                name="Bid document"
+                stackId="manager"
+                fill={COLORS.bidDocument}
+                radius={[0, 4, 4, 0]}
+                cursor="pointer"
+                onClick={(entry) => {
+                  const managerId = (entry as { managerId?: string } | null)
+                    ?.managerId;
+                  if (managerId) {
+                    selectManager(managerId);
+                  }
+                }}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartCard>
+
       </div>
 
     </div>
