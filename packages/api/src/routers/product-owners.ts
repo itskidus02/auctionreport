@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import type { Database } from "@auctionreport/db";
 import { Binary, ObjectId } from "mongodb";
 import { z } from "zod";
 
@@ -14,10 +15,12 @@ import {
   type AllowedLogoType,
   type ProductOwnerListItem,
 } from "../product-owners";
+import { PROJECT_MANAGERS_COLLECTION } from "../project-managers";
 
 type ProductOwnerListRecord = {
   _id: ObjectId;
   name: string;
+  projectManagerId?: ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
   logo?: {
@@ -35,6 +38,7 @@ type ProductOwnerLogo = {
 type ProductOwnerDocument = {
   name: string;
   logo: ProductOwnerLogo;
+  projectManagerId?: ObjectId | null;
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
@@ -56,7 +60,43 @@ const createInput = z.object({
     .min(1, "Company name is required")
     .max(120, "Company name must be 120 characters or fewer"),
   logo: logoInput,
+  projectManagerId: z.string().nullish(),
 });
+
+function toObjectId(value: string, label: string) {
+  if (!ObjectId.isValid(value)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `${label} is invalid`,
+    });
+  }
+
+  return new ObjectId(value);
+}
+
+/** Resolves an optional project manager id, verifying it exists. */
+async function resolveProjectManager(
+  db: Database,
+  value: string | null | undefined,
+) {
+  if (!value) {
+    return null;
+  }
+
+  const projectManagerId = toObjectId(value, "Project manager");
+  const manager = await db
+    .collection(PROJECT_MANAGERS_COLLECTION)
+    .findOne({ _id: projectManagerId }, { projection: { _id: 1 } });
+
+  if (!manager) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Project manager not found",
+    });
+  }
+
+  return projectManagerId;
+}
 
 /**
  * The declared MIME type must match the actual bytes. This prevents uploading
@@ -108,6 +148,7 @@ export const productOwnersRouter = router({
             name: 1,
             createdAt: 1,
             updatedAt: 1,
+            projectManagerId: 1,
             "logo.contentType": 1,
             "logo.size": 1,
           },
@@ -127,6 +168,9 @@ export const productOwnersRouter = router({
           ? `/api/product-owners/${id}/logo?v=${version}`
           : null,
         logoSize: typeof document.logo?.size === "number" ? document.logo.size : null,
+        projectManagerId: document.projectManagerId
+          ? String(document.projectManagerId)
+          : null,
         createdAt: document.createdAt.toISOString(),
       };
     });
@@ -152,6 +196,10 @@ export const productOwnersRouter = router({
       }
 
       const now = new Date();
+      const projectManagerId = await resolveProjectManager(
+        ctx.db,
+        input.projectManagerId,
+      );
       const document: ProductOwnerDocument = {
         name: input.name.trim(),
         logo: {
@@ -159,6 +207,7 @@ export const productOwnersRouter = router({
           contentType: input.logo.contentType,
           size: data.byteLength,
         },
+        projectManagerId,
         createdBy: ctx.session.user.id,
         createdAt: now,
         updatedAt: now,
@@ -169,5 +218,36 @@ export const productOwnersRouter = router({
         .insertOne(document);
 
       return { id: String(result.insertedId) };
+    }),
+
+  /** Reassign (or unassign) the project manager of an existing owner. */
+  assignProjectManager: permissionProcedure("update")
+    .input(
+      z.object({
+        id: z.string().min(1),
+        projectManagerId: z.string().nullable(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const ownerId = toObjectId(input.id, "Product owner");
+      const owner = await ctx.db
+        .collection(PRODUCT_OWNER_COLLECTION)
+        .findOne({ _id: ownerId }, { projection: { _id: 1 } });
+
+      if (!owner) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Product owner not found" });
+      }
+
+      const projectManagerId = await resolveProjectManager(
+        ctx.db,
+        input.projectManagerId,
+      );
+
+      await ctx.db.collection(PRODUCT_OWNER_COLLECTION).updateOne(
+        { _id: ownerId },
+        { $set: { projectManagerId, updatedAt: new Date() } },
+      );
+
+      return { ok: true };
     }),
 });

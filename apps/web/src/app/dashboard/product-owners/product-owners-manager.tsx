@@ -11,10 +11,24 @@ import {
   type AllowedLogoType,
   type ProductOwnerListItem,
 } from "@auctionreport/api/product-owners";
+import type { ProjectManagerListItem } from "@auctionreport/api/project-managers";
 import { Button } from "@auctionreport/ui/components/button";
 import { Input } from "@auctionreport/ui/components/input";
 import { Label } from "@auctionreport/ui/components/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@auctionreport/ui/components/select";
 import { Skeleton } from "@auctionreport/ui/components/skeleton";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@auctionreport/ui/components/tabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
@@ -28,6 +42,8 @@ import { useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { useTRPC } from "@/utils/trpc";
+
+import { ProjectManagersManager } from "./project-managers-manager";
 
 type LogoSelection = {
   file: File;
@@ -79,9 +95,11 @@ function formatDate(value: string) {
 }
 
 function CreateProductOwnerForm({
+  projectManagers,
   onCancel,
   onCreated,
 }: {
+  projectManagers: ProjectManagerListItem[];
   onCancel: () => void;
   onCreated: () => void;
 }) {
@@ -89,12 +107,14 @@ function CreateProductOwnerForm({
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [logo, setLogo] = useState<LogoSelection | null>(null);
+  const [projectManagerId, setProjectManagerId] = useState<string>("none");
   const [error, setError] = useState<string | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(false);
 
   const nameId = useId();
   const logoId = useId();
+  const projectManagerId_ = useId();
   const nameErrorId = useId();
   const logoErrorId = useId();
 
@@ -176,6 +196,7 @@ function CreateProductOwnerForm({
     create.mutate({
       name: trimmedName,
       logo: { base64: logo.base64, contentType: logo.contentType },
+      projectManagerId: projectManagerId === "none" ? null : projectManagerId,
     });
   }
 
@@ -266,6 +287,39 @@ function CreateProductOwnerForm({
         </div>
       </div>
 
+      <div className="mt-5 space-y-2">
+        <Label htmlFor={projectManagerId_}>Project manager</Label>
+        <Select
+          value={projectManagerId}
+          onValueChange={(value) =>
+            setProjectManagerId(typeof value === "string" ? value : "none")
+          }
+          disabled={create.isPending}
+        >
+          <SelectTrigger id={projectManagerId_} className="w-full sm:max-w-sm">
+            <SelectValue>
+              {(value) =>
+                value === "none" || typeof value !== "string"
+                  ? "Unassigned"
+                  : (projectManagers.find((manager) => manager.id === value)?.name ??
+                    "Unassigned")
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Unassigned</SelectItem>
+            {projectManagers.map((manager) => (
+              <SelectItem key={manager.id} value={manager.id}>
+                {manager.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-body-xxs text-muted-foreground">
+          The project manager responsible for this product owner.
+        </p>
+      </div>
+
       {error ? (
         <p id={nameErrorId} role="alert" className="mt-4 text-body-s text-destructive">
           {error}
@@ -312,9 +366,26 @@ function CreateProductOwnerForm({
   );
 }
 
-function ProductOwnerCard({ owner }: { owner: ProductOwnerListItem }) {
+function ProductOwnerCard({
+  owner,
+  projectManagers,
+  canUpdate,
+  isAssigning,
+  onAssign,
+}: {
+  owner: ProductOwnerListItem;
+  projectManagers: ProjectManagerListItem[];
+  canUpdate: boolean;
+  isAssigning: boolean;
+  onAssign: (owner: ProductOwnerListItem, projectManagerId: string | null) => void;
+}) {
+  const managerName = owner.projectManagerId
+    ? (projectManagers.find((manager) => manager.id === owner.projectManagerId)?.name ??
+      "Unknown manager")
+    : "Unassigned";
+
   return (
-    <li className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4">
+    <li className="flex items-start gap-4 rounded-2xl border border-border bg-card p-4">
       <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary/50">
         {owner.logoUrl ? (
           <img
@@ -328,7 +399,7 @@ function ProductOwnerCard({ owner }: { owner: ProductOwnerListItem }) {
         )}
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <p className="truncate text-body-m font-semibold text-foreground">
           {owner.name}
         </p>
@@ -340,6 +411,50 @@ function ProductOwnerCard({ owner }: { owner: ProductOwnerListItem }) {
             {formatBytes(owner.logoSize)} logo
           </p>
         ) : null}
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="text-body-xxs font-semibold tracking-wide text-muted-foreground uppercase">
+            Project manager
+          </span>
+          {canUpdate ? (
+            <Select
+              value={owner.projectManagerId ?? "none"}
+              onValueChange={(value) =>
+                onAssign(
+                  owner,
+                  value === "none" || typeof value !== "string" ? null : value,
+                )
+              }
+              disabled={isAssigning}
+            >
+              <SelectTrigger
+                aria-label={`Project manager for ${owner.name}`}
+                className="h-7 min-w-44 text-body-xs"
+              >
+                <SelectValue>
+                  {(value) =>
+                    value === "none" || typeof value !== "string"
+                      ? "Unassigned"
+                      : (projectManagers.find((manager) => manager.id === value)
+                          ?.name ?? "Unassigned")
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Unassigned</SelectItem>
+                {projectManagers.map((manager) => (
+                  <SelectItem key={manager.id} value={manager.id}>
+                    {manager.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <span className="text-body-xs font-medium text-foreground">
+              {managerName}
+            </span>
+          )}
+        </div>
       </div>
     </li>
   );
@@ -367,11 +482,17 @@ function LoadingCards() {
 export function ProductOwnersManager({
   canCreate,
   canRead,
+  canUpdate,
+  canDelete,
 }: {
   canCreate: boolean;
   canRead: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
 }) {
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<"owners" | "managers">("owners");
   const [isFormOpen, setIsFormOpen] = useState(false);
 
   const ownersQuery = useQuery({
@@ -379,7 +500,28 @@ export function ProductOwnersManager({
     enabled: canRead,
   });
 
+  const managersQuery = useQuery({
+    ...trpc.projectManagers.list.queryOptions(),
+    enabled: canRead,
+  });
+
   const owners = ownersQuery.data ?? [];
+  const projectManagers = managersQuery.data ?? [];
+
+  const assignProjectManager = useMutation(
+    trpc.productOwners.assignProjectManager.mutationOptions({
+      onSuccess: () => {
+        toast.success("Project manager updated");
+        void queryClient.invalidateQueries({
+          queryKey: trpc.productOwners.list.pathKey(),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: trpc.projectManagers.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
 
   return (
     <main className="flex-1 bg-secondary/50">
@@ -398,7 +540,7 @@ export function ProductOwnersManager({
             </p>
           </div>
 
-          {canCreate && !isFormOpen ? (
+          {canCreate && activeTab === "owners" && !isFormOpen ? (
             <Button
               type="button"
               className="h-9 w-fit gap-2"
@@ -410,8 +552,22 @@ export function ProductOwnersManager({
           ) : null}
         </div>
 
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) =>
+            setActiveTab(value === "managers" ? "managers" : "owners")
+          }
+          className="mt-6"
+        >
+          <TabsList>
+            <TabsTrigger value="owners">Product Owners</TabsTrigger>
+            <TabsTrigger value="managers">Project Managers</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="owners" className="mt-4">
         {canCreate && isFormOpen ? (
           <CreateProductOwnerForm
+            projectManagers={projectManagers}
             onCancel={() => setIsFormOpen(false)}
             onCreated={() => setIsFormOpen(false)}
           />
@@ -491,12 +647,40 @@ export function ProductOwnersManager({
             ) : (
               <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {owners.map((owner) => (
-                  <ProductOwnerCard key={owner.id} owner={owner} />
+                  <ProductOwnerCard
+                    key={owner.id}
+                    owner={owner}
+                    projectManagers={projectManagers}
+                    canUpdate={canUpdate}
+                    isAssigning={assignProjectManager.isPending}
+                    onAssign={(target, projectManagerId) =>
+                      assignProjectManager.mutate({
+                        id: target.id,
+                        projectManagerId,
+                      })
+                    }
+                  />
                 ))}
               </ul>
             )}
           </>
         )}
+          </TabsContent>
+
+          <TabsContent value="managers" className="mt-4">
+            {canRead ? (
+              <ProjectManagersManager
+                canCreate={canCreate}
+                canUpdate={canUpdate}
+                canDelete={canDelete}
+              />
+            ) : (
+              <p className="text-body-s text-muted-foreground">
+                Read access required to view project managers.
+              </p>
+            )}
+          </TabsContent>
+        </Tabs>
       </div>
     </main>
   );

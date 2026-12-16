@@ -24,6 +24,8 @@ export default async function ProductOwnersPage() {
     <ProductOwnersManager
       canCreate={access.permissions.create}
       canRead={access.permissions.read}
+      canUpdate={access.permissions.update}
+      canDelete={access.permissions.delete}
     />
   );
 }

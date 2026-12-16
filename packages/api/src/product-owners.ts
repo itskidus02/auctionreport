@@ -32,5 +32,6 @@ export type ProductOwnerListItem = {
   name: string;
   logoUrl: string | null;
   logoSize: number | null;
+  projectManagerId: string | null;
   createdAt: string;
 };

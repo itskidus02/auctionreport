@@ -3,6 +3,7 @@ import { batchesRouter } from "./batches";
 import { bidDocumentBatchesRouter } from "./bid-document-batches";
 import { notificationsRouter } from "./notifications";
 import { productOwnersRouter } from "./product-owners";
+import { projectManagersRouter } from "./project-managers";
 import { ticketsRouter } from "./tickets";
 import { usersRouter } from "./users";
 
@@ -18,6 +19,7 @@ export const appRouter = router({
   }),
   users: usersRouter,
   productOwners: productOwnersRouter,
+  projectManagers: projectManagersRouter,
   batches: batchesRouter,
   bidDocumentBatches: bidDocumentBatchesRouter,
   tickets: ticketsRouter,
