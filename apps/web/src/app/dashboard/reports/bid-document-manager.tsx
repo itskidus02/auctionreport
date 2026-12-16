@@ -602,12 +602,16 @@ export function BidDocumentManager({
   canRead,
   canUpdate,
   canDelete,
+  mode = "view",
 }: {
   canCreate: boolean;
   canRead: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  /** "view" is display + filtering only; "manage" adds create/import/edit/delete. */
+  mode?: "view" | "manage";
 }) {
+  const canManage = mode === "manage";
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [ownerFilter, setOwnerFilter] = useState<string>(ALL_OWNERS);
@@ -869,7 +873,7 @@ export function BidDocumentManager({
             </Select>
           </div>
 
-          {canCreate ? (
+          {canManage && canCreate ? (
             <div className="flex w-full gap-2 sm:w-auto">
               <Button
                 type="button"
@@ -906,7 +910,7 @@ export function BidDocumentManager({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {canDelete && selectedIds.size > 0 ? (
+          {canManage && canDelete && selectedIds.size > 0 ? (
             <div className="flex items-center gap-1.5">
               <span className="text-body-xs text-muted-foreground">
                 {selectedIds.size} selected
@@ -977,7 +981,7 @@ export function BidDocumentManager({
                 : "Create a batch or import a CSV to start recording bid document revenue."}
             </EmptyDescription>
           </EmptyHeader>
-          {canCreate ? (
+          {canManage && canCreate ? (
             <EmptyContent>
               <Button
                 type="button"
@@ -996,7 +1000,7 @@ export function BidDocumentManager({
             <Table>
               <TableHeader className="bg-secondary/30 [&_th]:h-10 [&_th]:text-body-xxs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
                 <TableRow className="hover:bg-transparent">
-                  {canDelete ? (
+                  {canManage && canDelete ? (
                     <TableHead className="w-10">
                       <Checkbox
                         aria-label="Select all batches"
@@ -1033,7 +1037,7 @@ export function BidDocumentManager({
                               : undefined
                           }
                         >
-                          {canDelete ? (
+                          {canManage && canDelete ? (
                             <TableCell className="w-10">
                               <Checkbox
                                 aria-label={`Select ${batch.name}`}
@@ -1062,7 +1066,7 @@ export function BidDocumentManager({
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center justify-end gap-1">
-                              {canUpdate ? (
+                              {canManage && canUpdate ? (
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -1075,7 +1079,7 @@ export function BidDocumentManager({
                                   <Pencil aria-hidden="true" className="size-3.5" />
                                 </Button>
                               ) : null}
-                              {canDelete ? (
+                              {canManage && canDelete ? (
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -1087,7 +1091,7 @@ export function BidDocumentManager({
                                   <Trash2 aria-hidden="true" className="size-3.5" />
                                 </Button>
                               ) : null}
-                              {!canUpdate && !canDelete ? (
+                              {canManage && !canUpdate && !canDelete ? (
                                 <span className="text-body-xxs text-muted-foreground">
                                   View only
                                 </span>
@@ -1102,7 +1106,7 @@ export function BidDocumentManager({
                           totals={summarizeBatches(groupBatches)}
                           count={groupBatches.length}
                           status={group.status}
-                          selectable={canDelete}
+                          selectable={canManage && canDelete}
                         />
                       ) : null}
                     </Fragment>
@@ -1113,7 +1117,7 @@ export function BidDocumentManager({
                     label="Grand total"
                     totals={summarizeBatches(batches)}
                     count={batches.length}
-                    selectable={canDelete}
+                    selectable={canManage && canDelete}
                     emphasis
                   />
                 ) : null}

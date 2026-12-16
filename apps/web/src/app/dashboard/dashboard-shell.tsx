@@ -11,6 +11,7 @@ import {
 import { cn } from "@auctionreport/ui/lib/utils";
 import {
   Building2,
+  Database,
   FileText,
   LogOut,
   Menu,
@@ -57,6 +58,7 @@ function initialsFor(name?: string | null, email?: string | null) {
 function getNavLinks(access: UserAccess): NavLink[] {
   const links: NavLink[] = [
     { href: "/dashboard/reports", label: "Reports", icon: FileText },
+    { href: "/dashboard/manage-data", label: "Manage Data", icon: Database },
     { href: "/dashboard/product-owners", label: "Product Owners", icon: Building2 },
     { href: "/dashboard/tickets", label: "Ticketing", icon: Ticket },
   ];

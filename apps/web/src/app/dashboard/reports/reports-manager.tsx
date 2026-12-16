@@ -379,6 +379,7 @@ function BatchRow({
   maxRevenue,
   selectable,
   selected,
+  showActions,
   onSelectedChange,
   onEdit,
   onDelete,
@@ -390,6 +391,7 @@ function BatchRow({
   maxRevenue: number;
   selectable: boolean;
   selected: boolean;
+  showActions: boolean;
   onSelectedChange: (selected: boolean) => void;
   onEdit: (batch: BatchListItem) => void;
   onDelete: (batch: BatchListItem) => void;
@@ -449,7 +451,7 @@ function BatchRow({
               <Trash2 aria-hidden="true" className="size-3.5" />
             </Button>
           ) : null}
-          {!canUpdate && !canDelete ? (
+          {showActions && !canUpdate && !canDelete ? (
             <span className="text-body-xxs text-muted-foreground">View only</span>
           ) : null}
         </div>
@@ -916,12 +918,18 @@ export function ReportsManager({
   canRead,
   canUpdate,
   canDelete,
+  mode = "view",
+  showVisualized = true,
 }: {
   canCreate: boolean;
   canRead: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  /** "view" is display + filtering only; "manage" adds create/import/edit/delete. */
+  mode?: "view" | "manage";
+  showVisualized?: boolean;
 }) {
+  const canManage = mode === "manage";
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [ownerFilter, setOwnerFilter] = useState<string>(ALL_OWNERS);
@@ -1114,9 +1122,15 @@ export function ReportsManager({
   return (
     <Tabs defaultValue="disposal">
       <TabsList>
-        <TabsTrigger value="disposal">Disposal revenue</TabsTrigger>
-        <TabsTrigger value="bidDocument">Bid document revenue</TabsTrigger>
-        <TabsTrigger value="visualized">Visualized data</TabsTrigger>
+        <TabsTrigger value="disposal">
+          {canManage ? "Disposal batches" : "Disposal revenue"}
+        </TabsTrigger>
+        <TabsTrigger value="bidDocument">
+          {canManage ? "Bid document batches" : "Bid document revenue"}
+        </TabsTrigger>
+        {showVisualized ? (
+          <TabsTrigger value="visualized">Visualized data</TabsTrigger>
+        ) : null}
       </TabsList>
 
       <TabsContent value="disposal" className="mt-4 space-y-5">
@@ -1193,7 +1207,7 @@ export function ReportsManager({
             </Select>
           </div>
 
-          {canCreate ? (
+          {canManage && canCreate ? (
             <div className="flex w-full gap-2 sm:w-auto">
               <Button
                 type="button"
@@ -1230,7 +1244,7 @@ export function ReportsManager({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {canDelete && selectedIds.size > 0 ? (
+          {canManage && canDelete && selectedIds.size > 0 ? (
             <div className="flex items-center gap-1.5">
               <span className="text-body-xs text-muted-foreground">
                 {selectedIds.size} selected
@@ -1310,7 +1324,7 @@ export function ReportsManager({
                 : "Create a batch to start tracking lots, approvals, and revenue."}
             </EmptyDescription>
           </EmptyHeader>
-          {canCreate ? (
+          {canManage && canCreate ? (
             <EmptyContent>
               <Button
                 type="button"
@@ -1329,7 +1343,7 @@ export function ReportsManager({
             <Table>
               <TableHeader className="bg-secondary/30 [&_th]:h-10 [&_th]:text-body-xxs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
                 <TableRow className="hover:bg-transparent">
-                  {canDelete ? (
+                  {canManage && canDelete ? (
                     <TableHead className="w-10">
                       <Checkbox
                         aria-label="Select all batches"
@@ -1364,11 +1378,12 @@ export function ReportsManager({
                         <BatchRow
                           key={batch.id}
                           batch={batch}
-                          canUpdate={canUpdate}
-                          canDelete={canDelete}
+                          canUpdate={canManage && canUpdate}
+                          canDelete={canManage && canDelete}
+                          showActions={canManage}
                           withVat={showVat && batch.status === "open"}
                           maxRevenue={maxBatchRevenue}
-                          selectable={canDelete}
+                          selectable={canManage && canDelete}
                           selected={selectedIds.has(batch.id)}
                           onSelectedChange={(selected) =>
                             toggleSelected(batch.id, selected)
@@ -1388,7 +1403,7 @@ export function ReportsManager({
                               ? sumBatches(groupBatches).totalRevenue * VAT_RATE
                               : 0
                           }
-                          selectable={canDelete}
+                          selectable={canManage && canDelete}
                         />
                       ) : null}
                     </Fragment>
@@ -1400,7 +1415,7 @@ export function ReportsManager({
                     totals={sumBatches(batches)}
                     count={batches.length}
                     vatAmount={showVat ? openRevenue * VAT_RATE : 0}
-                    selectable={canDelete}
+                    selectable={canManage && canDelete}
                     emphasis
                   />
                 ) : null}
@@ -1458,12 +1473,15 @@ export function ReportsManager({
           canRead={canRead}
           canUpdate={canUpdate}
           canDelete={canDelete}
+          mode={mode}
         />
       </TabsContent>
 
-      <TabsContent value="visualized" className="mt-4">
-        <VisualizedData />
-      </TabsContent>
+      {showVisualized ? (
+        <TabsContent value="visualized" className="mt-4">
+          <VisualizedData />
+        </TabsContent>
+      ) : null}
     </Tabs>
   );
 }
