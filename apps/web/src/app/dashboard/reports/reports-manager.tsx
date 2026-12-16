@@ -285,7 +285,7 @@ function BatchTotalsRow({
   totals,
   count,
   status,
-  withVat = false,
+  vatAmount = 0,
   selectable = false,
   emphasis = false,
 }: {
@@ -293,14 +293,14 @@ function BatchTotalsRow({
   totals: BatchTotals;
   count: number;
   status?: BatchStatus;
-  withVat?: boolean;
+  vatAmount?: number;
   selectable?: boolean;
   emphasis?: boolean;
 }) {
   const numberClass = emphasis
     ? "text-right font-semibold tabular-nums text-foreground"
     : "text-right font-medium tabular-nums";
-  const revenue = withVat ? addVat(totals.totalRevenue) : totals.totalRevenue;
+  const revenue = totals.totalRevenue + vatAmount;
 
   return (
     <TableRow
@@ -360,7 +360,7 @@ function BatchTotalsRow({
       >
         <span
           className="inline-flex items-center gap-1.5"
-          title={withVat ? `Includes ${Math.round(VAT_RATE * 100)}% VAT` : undefined}
+          title={vatAmount > 0 ? `Includes ${Math.round(VAT_RATE * 100)}% VAT` : undefined}
         >
           <FintrackIcon className="size-3.5" />
           {amountFormatter.format(revenue)}
@@ -961,6 +961,9 @@ export function ReportsManager({
     ...batches.map((batch) => batch.totalRevenue),
     0,
   );
+  const openRevenue = batches
+    .filter((batch) => batch.status === "open")
+    .reduce((sum, batch) => sum + batch.totalRevenue, 0);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -1264,7 +1267,7 @@ export function ReportsManager({
               htmlFor={vatToggleId}
               className="cursor-pointer text-body-xs text-muted-foreground"
             >
-              VAT {Math.round(VAT_RATE * 100)}%
+              VAT {Math.round(VAT_RATE * 100)}% · Open only
             </Label>
           </div>
         </div>
@@ -1363,7 +1366,7 @@ export function ReportsManager({
                           batch={batch}
                           canUpdate={canUpdate}
                           canDelete={canDelete}
-                          withVat={showVat}
+                          withVat={showVat && batch.status === "open"}
                           maxRevenue={maxBatchRevenue}
                           selectable={canDelete}
                           selected={selectedIds.has(batch.id)}
@@ -1380,7 +1383,11 @@ export function ReportsManager({
                           totals={sumBatches(groupBatches)}
                           count={groupBatches.length}
                           status={group.status}
-                          withVat={showVat}
+                          vatAmount={
+                            showVat && group.status === "open"
+                              ? sumBatches(groupBatches).totalRevenue * VAT_RATE
+                              : 0
+                          }
                           selectable={canDelete}
                         />
                       ) : null}
@@ -1392,7 +1399,7 @@ export function ReportsManager({
                     label="Grand total"
                     totals={sumBatches(batches)}
                     count={batches.length}
-                    withVat={showVat}
+                    vatAmount={showVat ? openRevenue * VAT_RATE : 0}
                     selectable={canDelete}
                     emphasis
                   />

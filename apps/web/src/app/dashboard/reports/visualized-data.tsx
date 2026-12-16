@@ -505,14 +505,24 @@ export function VisualizedData() {
   );
   const batchesTrend = monthKeys.map((key) => monthlyCounts.get(key) ?? 0);
 
-  const vatChartData = ownerChartData
-    .filter((entry) => entry.disposal > 0)
-    .slice(0, 6)
-    .map((entry) => ({
-      name: entry.name,
-      recorded: entry.disposal,
-      withVat: entry.disposal * (1 + VAT_RATE),
-    }));
+  const vatChartData = owners
+    .map((owner) => {
+      const ownerBatches = batches.filter(
+        (batch) => batch.productOwnerId === owner.id,
+      );
+      const recorded = ownerBatches.reduce(
+        (sum, batch) => sum + batch.totalRevenue,
+        0,
+      );
+      const open = ownerBatches
+        .filter((batch) => batch.status === "open")
+        .reduce((sum, batch) => sum + batch.totalRevenue, 0);
+
+      return { name: owner.name, recorded, withVat: recorded + open * VAT_RATE };
+    })
+    .filter((entry) => entry.recorded > 0)
+    .sort((a, b) => b.recorded - a.recorded)
+    .slice(0, 6);
 
   const bidTypeChartData = (["open", "closed"] as const).map((status) => ({
     name: status === "open" ? "Open" : "Closed",
@@ -926,7 +936,7 @@ export function VisualizedData() {
           className="xl:col-span-2"
           description={`Recorded vs VAT-inclusive disposal revenue (${Math.round(
             VAT_RATE * 100,
-          )}%).`}
+          )}%, open batches only).`}
         >
           {vatChartData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -967,7 +977,7 @@ export function VisualizedData() {
                 />
                 <Bar
                   dataKey="withVat"
-                  name={`With VAT (${Math.round(VAT_RATE * 100)}%)`}
+                  name="With VAT (open)"
                   fill={COLORS.bidDocument}
                   radius={[0, 4, 4, 0]}
                 />
