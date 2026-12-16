@@ -270,4 +270,15 @@ export const batchesRouter = router({
 
       return { ok: true };
     }),
+
+  deleteMany: permissionProcedure("delete")
+    .input(z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }))
+    .mutation(async ({ ctx, input }) => {
+      const ids = input.ids.map((id) => toObjectId(id, "Batch"));
+      const result = await ctx.db
+        .collection(BATCHES_COLLECTION)
+        .deleteMany({ _id: { $in: ids } });
+
+      return { deleted: result.deletedCount };
+    }),
 });

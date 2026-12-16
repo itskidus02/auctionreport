@@ -11,6 +11,7 @@ import {
 import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
 import { Badge } from "@auctionreport/ui/components/badge";
 import { Button } from "@auctionreport/ui/components/button";
+import { Checkbox } from "@auctionreport/ui/components/checkbox";
 import {
   Combobox,
   ComboboxContent,
@@ -76,7 +77,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useTRPC } from "@/utils/trpc";
@@ -84,6 +85,7 @@ import { useTRPC } from "@/utils/trpc";
 import { FintrackIcon } from "@/components/fintrack-icon";
 import { BidDocumentManager } from "./bid-document-manager";
 import { CsvImportDialog } from "./csv-import-dialog";
+import { DeleteBatchesDialog } from "./delete-batches-dialog";
 import { VisualizedData } from "./visualized-data";
 
 const ALL_OWNERS = "all";
@@ -284,6 +286,7 @@ function BatchTotalsRow({
   count,
   status,
   withVat = false,
+  selectable = false,
   emphasis = false,
 }: {
   label: string;
@@ -291,6 +294,7 @@ function BatchTotalsRow({
   count: number;
   status?: BatchStatus;
   withVat?: boolean;
+  selectable?: boolean;
   emphasis?: boolean;
 }) {
   const numberClass = emphasis
@@ -306,6 +310,7 @@ function BatchTotalsRow({
           : "border-t border-border bg-secondary/50 hover:bg-secondary/50",
       )}
     >
+      {selectable ? <TableCell /> : null}
       <TableCell className="whitespace-nowrap">
         <span className="flex items-center gap-2">
           <span
@@ -372,6 +377,9 @@ function BatchRow({
   canDelete,
   withVat,
   maxRevenue,
+  selectable,
+  selected,
+  onSelectedChange,
   onEdit,
   onDelete,
 }: {
@@ -380,11 +388,25 @@ function BatchRow({
   canDelete: boolean;
   withVat: boolean;
   maxRevenue: number;
+  selectable: boolean;
+  selected: boolean;
+  onSelectedChange: (selected: boolean) => void;
   onEdit: (batch: BatchListItem) => void;
   onDelete: (batch: BatchListItem) => void;
 }) {
   return (
-    <TableRow>
+    <TableRow
+      className={selected ? "bg-primary/[0.04] hover:bg-primary/[0.06]" : undefined}
+    >
+      {selectable ? (
+        <TableCell className="w-10">
+          <Checkbox
+            aria-label={`Select ${batch.name}`}
+            checked={selected}
+            onCheckedChange={(checked) => onSelectedChange(Boolean(checked))}
+          />
+        </TableCell>
+      ) : null}
       <TableCell className="font-medium">{batch.name}</TableCell>
       <TableCell>
         <Badge variant={batch.status === "open" ? "success" : "destructive"}>
@@ -910,6 +932,8 @@ export function ReportsManager({
   const [deleteTarget, setDeleteTarget] = useState<BatchListItem | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [showVat, setShowVat] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
 
   const ownerFilterId = useId();
   const statusFilterId = useId();
@@ -937,6 +961,40 @@ export function ReportsManager({
     ...batches.map((batch) => batch.totalRevenue),
     0,
   );
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [ownerFilter, statusFilter]);
+
+  const allSelected =
+    batches.length > 0 && batches.every((batch) => selectedIds.has(batch.id));
+  const someSelected = batches.some((batch) => selectedIds.has(batch.id));
+
+  function toggleSelected(id: string, selected: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (selected) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function toggleAllSelected() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+
+      if (batches.every((batch) => next.has(batch.id))) {
+        batches.forEach((batch) => next.delete(batch.id));
+      } else {
+        batches.forEach((batch) => next.add(batch.id));
+      }
+
+      return next;
+    });
+  }
 
   const ownerNames = useMemo(
     () => new Map(owners.map((owner) => [owner.id, owner.name])),
@@ -974,6 +1032,20 @@ export function ReportsManager({
       onSuccess: () => {
         toast.success("Batch deleted");
         setDeleteTarget(null);
+        void queryClient.invalidateQueries({ queryKey: trpc.batches.list.pathKey() });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const removeMany = useMutation(
+    trpc.batches.deleteMany.mutationOptions({
+      onSuccess: (result) => {
+        toast.success(
+          `Deleted ${result.deleted} ${result.deleted === 1 ? "batch" : "batches"}`,
+        );
+        setSelectedIds(new Set());
+        setIsBulkDeleteOpen(false);
         void queryClient.invalidateQueries({ queryKey: trpc.batches.list.pathKey() });
       },
       onError: (mutationError) => toast.error(mutationError.message),
@@ -1155,6 +1227,32 @@ export function ReportsManager({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {canDelete && selectedIds.size > 0 ? (
+            <div className="flex items-center gap-1.5">
+              <span className="text-body-xs text-muted-foreground">
+                {selectedIds.size} selected
+              </span>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="h-7 gap-1.5"
+                onClick={() => setIsBulkDeleteOpen(true)}
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+                Delete selected
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Clear
+              </Button>
+            </div>
+          ) : null}
           <p className="text-body-xs text-muted-foreground">
             {batchesQuery.isPending
               ? "Loading batches..."
@@ -1228,6 +1326,16 @@ export function ReportsManager({
             <Table>
               <TableHeader className="bg-secondary/30 [&_th]:h-10 [&_th]:text-body-xxs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
                 <TableRow className="hover:bg-transparent">
+                  {canDelete ? (
+                    <TableHead className="w-10">
+                      <Checkbox
+                        aria-label="Select all batches"
+                        checked={allSelected}
+                        indeterminate={someSelected && !allSelected}
+                        onCheckedChange={() => toggleAllSelected()}
+                      />
+                    </TableHead>
+                  ) : null}
                   <TableHead>Batch</TableHead>
                   <TableHead>Bid type</TableHead>
                   <TableHead className="text-right">Total lots</TableHead>
@@ -1257,6 +1365,11 @@ export function ReportsManager({
                           canDelete={canDelete}
                           withVat={showVat}
                           maxRevenue={maxBatchRevenue}
+                          selectable={canDelete}
+                          selected={selectedIds.has(batch.id)}
+                          onSelectedChange={(selected) =>
+                            toggleSelected(batch.id, selected)
+                          }
                           onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
                           onDelete={(target) => setDeleteTarget(target)}
                         />
@@ -1268,6 +1381,7 @@ export function ReportsManager({
                           count={groupBatches.length}
                           status={group.status}
                           withVat={showVat}
+                          selectable={canDelete}
                         />
                       ) : null}
                     </Fragment>
@@ -1279,6 +1393,7 @@ export function ReportsManager({
                     totals={sumBatches(batches)}
                     count={batches.length}
                     withVat={showVat}
+                    selectable={canDelete}
                     emphasis
                   />
                 ) : null}
@@ -1307,6 +1422,15 @@ export function ReportsManager({
           isImporting={importMany.isPending}
           onClose={() => setIsImportOpen(false)}
           onImport={(input) => importMany.mutate(input)}
+        />
+      ) : null}
+
+      {isBulkDeleteOpen ? (
+        <DeleteBatchesDialog
+          count={selectedIds.size}
+          isDeleting={removeMany.isPending}
+          onCancel={() => setIsBulkDeleteOpen(false)}
+          onConfirm={() => removeMany.mutate({ ids: [...selectedIds] })}
         />
       ) : null}
 

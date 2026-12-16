@@ -221,4 +221,15 @@ export const bidDocumentBatchesRouter = router({
 
       return { created: result.insertedCount };
     }),
+
+  deleteMany: permissionProcedure("delete")
+    .input(z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }))
+    .mutation(async ({ ctx, input }) => {
+      const ids = input.ids.map((id) => toObjectId(id));
+      const result = await ctx.db
+        .collection(BID_DOCUMENT_BATCHES_COLLECTION)
+        .deleteMany({ _id: { $in: ids } });
+
+      return { deleted: result.deletedCount };
+    }),
 });

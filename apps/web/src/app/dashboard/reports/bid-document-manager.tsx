@@ -13,6 +13,7 @@ import {
 import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
 import { Badge } from "@auctionreport/ui/components/badge";
 import { Button } from "@auctionreport/ui/components/button";
+import { Checkbox } from "@auctionreport/ui/components/checkbox";
 import {
   Combobox,
   ComboboxContent,
@@ -68,13 +69,14 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { FintrackIcon } from "@/components/fintrack-icon";
 import { useTRPC } from "@/utils/trpc";
 
 import { BidDocumentCsvDialog } from "./bid-document-csv-dialog";
+import { DeleteBatchesDialog } from "./delete-batches-dialog";
 
 const ALL_OWNERS = "all";
 const ALL_STATUSES = "all";
@@ -148,12 +150,14 @@ function TotalsRow({
   totals,
   count,
   status,
+  selectable = false,
   emphasis = false,
 }: {
   label: string;
   totals: BidDocumentTotals;
   count: number;
   status?: BatchStatus;
+  selectable?: boolean;
   emphasis?: boolean;
 }) {
   const numberClass = emphasis
@@ -168,6 +172,7 @@ function TotalsRow({
           : "border-t border-border bg-secondary/50 hover:bg-secondary/50"
       }
     >
+      {selectable ? <TableCell /> : null}
       <TableCell className="whitespace-nowrap">
         <span className="flex items-center gap-2">
           <span
@@ -614,6 +619,8 @@ export function BidDocumentManager({
     null,
   );
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
 
   const ownerFilterId = useId();
   const statusFilterId = useId();
@@ -642,6 +649,40 @@ export function BidDocumentManager({
   const owners = ownersQuery.data ?? [];
   const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
   const maxRevenue = Math.max(...batches.map((batch) => batch.revenue), 0);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [ownerFilter, statusFilter]);
+
+  const allSelected =
+    batches.length > 0 && batches.every((batch) => selectedIds.has(batch.id));
+  const someSelected = batches.some((batch) => selectedIds.has(batch.id));
+
+  function toggleSelected(id: string, selected: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (selected) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function toggleAllSelected() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+
+      if (batches.every((batch) => next.has(batch.id))) {
+        batches.forEach((batch) => next.delete(batch.id));
+      } else {
+        batches.forEach((batch) => next.add(batch.id));
+      }
+
+      return next;
+    });
+  }
 
   const create = useMutation(
     trpc.bidDocumentBatches.create.mutationOptions({
@@ -674,6 +715,22 @@ export function BidDocumentManager({
       onSuccess: () => {
         toast.success("Batch deleted");
         setDeleteTarget(null);
+        void queryClient.invalidateQueries({
+          queryKey: trpc.bidDocumentBatches.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const removeMany = useMutation(
+    trpc.bidDocumentBatches.deleteMany.mutationOptions({
+      onSuccess: (result) => {
+        toast.success(
+          `Deleted ${result.deleted} ${result.deleted === 1 ? "batch" : "batches"}`,
+        );
+        setSelectedIds(new Set());
+        setIsBulkDeleteOpen(false);
         void queryClient.invalidateQueries({
           queryKey: trpc.bidDocumentBatches.list.pathKey(),
         });
@@ -848,11 +905,39 @@ export function BidDocumentManager({
             </Badge>
           ) : null}
         </div>
-        <p className="text-body-xs text-muted-foreground">
-          {listQuery.isPending
-            ? "Loading batches..."
-            : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          {canDelete && selectedIds.size > 0 ? (
+            <div className="flex items-center gap-1.5">
+              <span className="text-body-xs text-muted-foreground">
+                {selectedIds.size} selected
+              </span>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="h-7 gap-1.5"
+                onClick={() => setIsBulkDeleteOpen(true)}
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+                Delete selected
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Clear
+              </Button>
+            </div>
+          ) : null}
+          <p className="text-body-xs text-muted-foreground">
+            {listQuery.isPending
+              ? "Loading batches..."
+              : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
+          </p>
+        </div>
       </div>
 
       {listQuery.isPending ? (
@@ -911,6 +996,16 @@ export function BidDocumentManager({
             <Table>
               <TableHeader className="bg-secondary/30 [&_th]:h-10 [&_th]:text-body-xxs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
                 <TableRow className="hover:bg-transparent">
+                  {canDelete ? (
+                    <TableHead className="w-10">
+                      <Checkbox
+                        aria-label="Select all batches"
+                        checked={allSelected}
+                        indeterminate={someSelected && !allSelected}
+                        onCheckedChange={() => toggleAllSelected()}
+                      />
+                    </TableHead>
+                  ) : null}
                   <TableHead>Batch</TableHead>
                   <TableHead>Bid type</TableHead>
                   <TableHead className="text-right">Total purchase</TableHead>
@@ -930,7 +1025,25 @@ export function BidDocumentManager({
                   return (
                     <Fragment key={group.status}>
                       {groupBatches.map((batch) => (
-                        <TableRow key={batch.id}>
+                        <TableRow
+                          key={batch.id}
+                          className={
+                            selectedIds.has(batch.id)
+                              ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
+                              : undefined
+                          }
+                        >
+                          {canDelete ? (
+                            <TableCell className="w-10">
+                              <Checkbox
+                                aria-label={`Select ${batch.name}`}
+                                checked={selectedIds.has(batch.id)}
+                                onCheckedChange={(checked) =>
+                                  toggleSelected(batch.id, Boolean(checked))
+                                }
+                              />
+                            </TableCell>
+                          ) : null}
                           <TableCell className="font-medium">{batch.name}</TableCell>
                           <TableCell>
                             <Badge
@@ -989,6 +1102,7 @@ export function BidDocumentManager({
                           totals={summarizeBatches(groupBatches)}
                           count={groupBatches.length}
                           status={group.status}
+                          selectable={canDelete}
                         />
                       ) : null}
                     </Fragment>
@@ -999,6 +1113,7 @@ export function BidDocumentManager({
                     label="Grand total"
                     totals={summarizeBatches(batches)}
                     count={batches.length}
+                    selectable={canDelete}
                     emphasis
                   />
                 ) : null}
@@ -1036,6 +1151,15 @@ export function BidDocumentManager({
           isDeleting={remove.isPending}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => remove.mutate({ id: deleteTarget.id })}
+        />
+      ) : null}
+
+      {isBulkDeleteOpen ? (
+        <DeleteBatchesDialog
+          count={selectedIds.size}
+          isDeleting={removeMany.isPending}
+          onCancel={() => setIsBulkDeleteOpen(false)}
+          onConfirm={() => removeMany.mutate({ ids: [...selectedIds] })}
         />
       ) : null}
     </div>
