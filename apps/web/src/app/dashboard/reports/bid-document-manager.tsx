@@ -115,7 +115,24 @@ function summarizeBatches(batches: BidDocumentBatchListItem[]): BidDocumentTotal
   );
 }
 
-function RevenueValue({ amount, max }: { amount: number; max?: number }) {
+function RevenueValue({
+  amount,
+  max,
+  plain = false,
+}: {
+  amount: number;
+  max?: number;
+  plain?: boolean;
+}) {
+  if (plain) {
+    return (
+      <span className="inline-flex items-center gap-1.5 tabular-nums text-foreground">
+        <FintrackIcon className="size-3.5" />
+        {amountFormatter.format(amount)}
+      </span>
+    );
+  }
+
   const percent = max && max > 0 ? Math.min(100, (amount / max) * 100) : 0;
 
   return (
@@ -1012,112 +1029,137 @@ export function BidDocumentManager({
                   ) : null}
                   <TableHead>Batch</TableHead>
                   <TableHead>Bid type</TableHead>
+                  {canManage ? <TableHead>Product owner</TableHead> : null}
                   <TableHead className="text-right">Total purchase</TableHead>
                   <TableHead className="text-right">Revenue</TableHead>
-                  <TableHead className="w-28 text-right">Actions</TableHead>
+                  {canManage ? (
+                    <TableHead className="w-28 text-right">Actions</TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {[
-                  { status: "open" as const, label: "Open subtotal" },
-                  { status: "closed" as const, label: "Closed subtotal" },
-                ].map((group) => {
-                  const groupBatches = batches.filter(
-                    (batch) => batch.status === group.status,
-                  );
-
-                  return (
-                    <Fragment key={group.status}>
-                      {groupBatches.map((batch) => (
-                        <TableRow
-                          key={batch.id}
-                          className={
-                            selectedIds.has(batch.id)
-                              ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
-                              : undefined
-                          }
-                        >
-                          {canManage && canDelete ? (
-                            <TableCell className="w-10">
-                              <Checkbox
-                                aria-label={`Select ${batch.name}`}
-                                checked={selectedIds.has(batch.id)}
-                                onCheckedChange={(checked) =>
-                                  toggleSelected(batch.id, Boolean(checked))
-                                }
-                              />
-                            </TableCell>
-                          ) : null}
-                          <TableCell className="font-medium">{batch.name}</TableCell>
-                          <TableCell>
-                            <Badge
-                              variant={
-                                batch.status === "open" ? "success" : "destructive"
+                {canManage
+                  ? batches.map((batch) => (
+                      <TableRow
+                        key={batch.id}
+                        className={
+                          selectedIds.has(batch.id)
+                            ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
+                            : undefined
+                        }
+                      >
+                        {canDelete ? (
+                          <TableCell className="w-10">
+                            <Checkbox
+                              aria-label={`Select ${batch.name}`}
+                              checked={selectedIds.has(batch.id)}
+                              onCheckedChange={(checked) =>
+                                toggleSelected(batch.id, Boolean(checked))
                               }
-                            >
-                              {BATCH_STATUS_LABELS[batch.status]}
-                            </Badge>
+                            />
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {amountFormatter.format(batch.totalPurchase)}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <RevenueValue amount={batch.revenue} max={maxRevenue} />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center justify-end gap-1">
-                              {canManage && canUpdate ? (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label={`Edit ${batch.name}`}
-                                  onClick={() =>
-                                    setFormDialog({ mode: "edit", batch })
+                        ) : null}
+                        <TableCell className="font-medium">{batch.name}</TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              batch.status === "open" ? "success" : "destructive"
+                            }
+                          >
+                            {BATCH_STATUS_LABELS[batch.status]}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {batch.productOwnerId
+                            ? (ownerNames.get(batch.productOwnerId) ?? "Unknown owner")
+                            : "Unassigned"}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {amountFormatter.format(batch.totalPurchase)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <RevenueValue amount={batch.revenue} plain />
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center justify-end gap-1">
+                            {canUpdate ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Edit ${batch.name}`}
+                                onClick={() => setFormDialog({ mode: "edit", batch })}
+                              >
+                                <Pencil aria-hidden="true" className="size-3.5" />
+                              </Button>
+                            ) : null}
+                            {canDelete ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Delete ${batch.name}`}
+                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => setDeleteTarget(batch)}
+                              >
+                                <Trash2 aria-hidden="true" className="size-3.5" />
+                              </Button>
+                            ) : null}
+                            {!canUpdate && !canDelete ? (
+                              <span className="text-body-xxs text-muted-foreground">
+                                View only
+                              </span>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  : [
+                      { status: "open" as const, label: "Open subtotal" },
+                      { status: "closed" as const, label: "Closed subtotal" },
+                    ].map((group) => {
+                      const groupBatches = batches.filter(
+                        (batch) => batch.status === group.status,
+                      );
+
+                      return (
+                        <Fragment key={group.status}>
+                          {groupBatches.map((batch) => (
+                            <TableRow key={batch.id}>
+                              <TableCell className="font-medium">{batch.name}</TableCell>
+                              <TableCell>
+                                <Badge
+                                  variant={
+                                    batch.status === "open" ? "success" : "destructive"
                                   }
                                 >
-                                  <Pencil aria-hidden="true" className="size-3.5" />
-                                </Button>
-                              ) : null}
-                              {canManage && canDelete ? (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label={`Delete ${batch.name}`}
-                                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                  onClick={() => setDeleteTarget(batch)}
-                                >
-                                  <Trash2 aria-hidden="true" className="size-3.5" />
-                                </Button>
-                              ) : null}
-                              {canManage && !canUpdate && !canDelete ? (
-                                <span className="text-body-xxs text-muted-foreground">
-                                  View only
-                                </span>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                      {groupBatches.length > 0 ? (
-                        <TotalsRow
-                          label={group.label}
-                          totals={summarizeBatches(groupBatches)}
-                          count={groupBatches.length}
-                          status={group.status}
-                          selectable={canManage && canDelete}
-                        />
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-                {statusFilter === ALL_STATUSES && batches.length > 0 ? (
+                                  {BATCH_STATUS_LABELS[batch.status]}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums">
+                                {amountFormatter.format(batch.totalPurchase)}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <RevenueValue amount={batch.revenue} max={maxRevenue} />
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                          {groupBatches.length > 0 ? (
+                            <TotalsRow
+                              label={group.label}
+                              totals={summarizeBatches(groupBatches)}
+                              count={groupBatches.length}
+                              status={group.status}
+                            />
+                          ) : null}
+                        </Fragment>
+                      );
+                    })}
+                {!canManage && statusFilter === ALL_STATUSES && batches.length > 0 ? (
                   <TotalsRow
                     label="Grand total"
                     totals={summarizeBatches(batches)}
                     count={batches.length}
-                    selectable={canManage && canDelete}
                     emphasis
                   />
                 ) : null}

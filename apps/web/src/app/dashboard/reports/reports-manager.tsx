@@ -216,13 +216,28 @@ function RevenueValue({
   amount,
   withVat = false,
   max,
+  plain = false,
 }: {
   amount: number;
   withVat?: boolean;
   max?: number;
+  plain?: boolean;
 }) {
   const displayed = withVat ? addVat(amount) : amount;
   const title = withVat ? `Includes ${Math.round(VAT_RATE * 100)}% VAT` : undefined;
+
+  if (plain) {
+    return (
+      <span
+        title={title}
+        className="inline-flex items-center gap-1.5 tabular-nums text-foreground"
+      >
+        <FintrackIcon className="size-3.5" />
+        {amountFormatter.format(displayed)}
+      </span>
+    );
+  }
+
   const percent = max && max > 0 ? Math.min(100, (amount / max) * 100) : 0;
 
   return (
@@ -380,6 +395,9 @@ function BatchRow({
   selectable,
   selected,
   showActions,
+  showOwner,
+  ownerName,
+  plainRevenue,
   onSelectedChange,
   onEdit,
   onDelete,
@@ -392,6 +410,9 @@ function BatchRow({
   selectable: boolean;
   selected: boolean;
   showActions: boolean;
+  showOwner: boolean;
+  ownerName: string;
+  plainRevenue: boolean;
   onSelectedChange: (selected: boolean) => void;
   onEdit: (batch: BatchListItem) => void;
   onDelete: (batch: BatchListItem) => void;
@@ -415,6 +436,9 @@ function BatchRow({
           {BATCH_STATUS_LABELS[batch.status]}
         </Badge>
       </TableCell>
+      {showOwner ? (
+        <TableCell className="text-muted-foreground">{ownerName}</TableCell>
+      ) : null}
       <TableCell className="text-right">{batch.totalLots}</TableCell>
       <TableCell className="text-right">{batch.approvedLots}</TableCell>
       <TableCell className="text-right">{batch.rejectedLots}</TableCell>
@@ -423,39 +447,42 @@ function BatchRow({
         <RevenueValue
           amount={batch.totalRevenue}
           withVat={withVat}
-          max={maxRevenue}
+          max={plainRevenue ? undefined : maxRevenue}
+          plain={plainRevenue}
         />
       </TableCell>
-      <TableCell>
-        <div className="flex items-center justify-end gap-1">
-          {canUpdate ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Edit ${batch.name}`}
-              onClick={() => onEdit(batch)}
-            >
-              <Pencil aria-hidden="true" className="size-3.5" />
-            </Button>
-          ) : null}
-          {canDelete ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Delete ${batch.name}`}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => onDelete(batch)}
-            >
-              <Trash2 aria-hidden="true" className="size-3.5" />
-            </Button>
-          ) : null}
-          {showActions && !canUpdate && !canDelete ? (
-            <span className="text-body-xxs text-muted-foreground">View only</span>
-          ) : null}
-        </div>
-      </TableCell>
+      {showActions ? (
+        <TableCell>
+          <div className="flex items-center justify-end gap-1">
+            {canUpdate ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Edit ${batch.name}`}
+                onClick={() => onEdit(batch)}
+              >
+                <Pencil aria-hidden="true" className="size-3.5" />
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete ${batch.name}`}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => onDelete(batch)}
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+              </Button>
+            ) : null}
+            {!canUpdate && !canDelete ? (
+              <span className="text-body-xxs text-muted-foreground">View only</span>
+            ) : null}
+          </div>
+        </TableCell>
+      ) : null}
     </TableRow>
   );
 }
@@ -1275,15 +1302,17 @@ export function ReportsManager({
               ? "Loading batches..."
               : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
           </p>
-          <div className="flex items-center gap-2">
-            <Switch id={vatToggleId} checked={showVat} onCheckedChange={setShowVat} />
-            <Label
-              htmlFor={vatToggleId}
-              className="cursor-pointer text-body-xs text-muted-foreground"
-            >
-              VAT {Math.round(VAT_RATE * 100)}% · Open only
-            </Label>
-          </div>
+          {!canManage ? (
+            <div className="flex items-center gap-2">
+              <Switch id={vatToggleId} checked={showVat} onCheckedChange={setShowVat} />
+              <Label
+                htmlFor={vatToggleId}
+                className="cursor-pointer text-body-xs text-muted-foreground"
+              >
+                VAT {Math.round(VAT_RATE * 100)}% · Open only
+              </Label>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -1355,67 +1384,95 @@ export function ReportsManager({
                   ) : null}
                   <TableHead>Batch</TableHead>
                   <TableHead>Bid type</TableHead>
+                  {canManage ? <TableHead>Product owner</TableHead> : null}
                   <TableHead className="text-right">Total lots</TableHead>
                   <TableHead className="text-right">Approved</TableHead>
                   <TableHead className="text-right">Rejected</TableHead>
                   <TableHead className="text-right">No bidder</TableHead>
                   <TableHead className="text-right">Revenue</TableHead>
-                  <TableHead className="w-32 text-right">Actions</TableHead>
+                  {canManage ? (
+                    <TableHead className="w-32 text-right">Actions</TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {[
-                  { status: "open" as const, label: "Open subtotal" },
-                  { status: "closed" as const, label: "Closed subtotal" },
-                ].map((group) => {
-                  const groupBatches = batches.filter(
-                    (batch) => batch.status === group.status,
-                  );
+                {canManage
+                  ? batches.map((batch) => (
+                      <BatchRow
+                        key={batch.id}
+                        batch={batch}
+                        canUpdate={canUpdate}
+                        canDelete={canDelete}
+                        showActions
+                        showOwner
+                        ownerName={
+                          ownerNames.get(batch.productOwnerId) ?? "Unknown owner"
+                        }
+                        plainRevenue
+                        withVat={showVat && batch.status === "open"}
+                        maxRevenue={maxBatchRevenue}
+                        selectable={canDelete}
+                        selected={selectedIds.has(batch.id)}
+                        onSelectedChange={(selected) =>
+                          toggleSelected(batch.id, selected)
+                        }
+                        onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
+                        onDelete={(target) => setDeleteTarget(target)}
+                      />
+                    ))
+                  : [
+                      { status: "open" as const, label: "Open subtotal" },
+                      { status: "closed" as const, label: "Closed subtotal" },
+                    ].map((group) => {
+                      const groupBatches = batches.filter(
+                        (batch) => batch.status === group.status,
+                      );
 
-                  return (
-                    <Fragment key={group.status}>
-                      {groupBatches.map((batch) => (
-                        <BatchRow
-                          key={batch.id}
-                          batch={batch}
-                          canUpdate={canManage && canUpdate}
-                          canDelete={canManage && canDelete}
-                          showActions={canManage}
-                          withVat={showVat && batch.status === "open"}
-                          maxRevenue={maxBatchRevenue}
-                          selectable={canManage && canDelete}
-                          selected={selectedIds.has(batch.id)}
-                          onSelectedChange={(selected) =>
-                            toggleSelected(batch.id, selected)
-                          }
-                          onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
-                          onDelete={(target) => setDeleteTarget(target)}
-                        />
-                      ))}
-                      {groupBatches.length > 0 ? (
-                        <BatchTotalsRow
-                          label={group.label}
-                          totals={sumBatches(groupBatches)}
-                          count={groupBatches.length}
-                          status={group.status}
-                          vatAmount={
-                            showVat && group.status === "open"
-                              ? sumBatches(groupBatches).totalRevenue * VAT_RATE
-                              : 0
-                          }
-                          selectable={canManage && canDelete}
-                        />
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-                {statusFilter === ALL_STATUSES && batches.length > 0 ? (
+                      return (
+                        <Fragment key={group.status}>
+                          {groupBatches.map((batch) => (
+                            <BatchRow
+                              key={batch.id}
+                              batch={batch}
+                              canUpdate={false}
+                              canDelete={false}
+                              showActions={false}
+                              showOwner={false}
+                              ownerName=""
+                              plainRevenue={false}
+                              withVat={showVat && batch.status === "open"}
+                              maxRevenue={maxBatchRevenue}
+                              selectable={false}
+                              selected={false}
+                              onSelectedChange={() => {}}
+                              onEdit={() => {}}
+                              onDelete={() => {}}
+                            />
+                          ))}
+                          {groupBatches.length > 0 ? (
+                            <BatchTotalsRow
+                              label={group.label}
+                              totals={sumBatches(groupBatches)}
+                              count={groupBatches.length}
+                              status={group.status}
+                              vatAmount={
+                                showVat && group.status === "open"
+                                  ? sumBatches(groupBatches).totalRevenue * VAT_RATE
+                                  : 0
+                              }
+                              selectable={false}
+                            />
+                          ) : null}
+                        </Fragment>
+                      );
+                    })}
+                {!canManage && statusFilter === ALL_STATUSES && batches.length > 0 ? (
                   <BatchTotalsRow
                     label="Grand total"
                     totals={sumBatches(batches)}
                     count={batches.length}
                     vatAmount={showVat ? openRevenue * VAT_RATE : 0}
-                    selectable={canManage && canDelete}
+                    selectable={false}
                     emphasis
                   />
                 ) : null}
