@@ -10,11 +10,9 @@ import {
 } from "@auctionreport/ui/components/card";
 import { Skeleton } from "@auctionreport/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Boxes, FileText } from "lucide-react";
+import { Files } from "lucide-react";
 import type { ReactNode } from "react";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -253,67 +251,55 @@ function ChartCard({
   );
 }
 
-function Sparkline({ data, color }: { data: number[]; color: string }) {
-  if (data.length === 0) {
-    return null;
-  }
-
-  const chartData = data.map((value, index) => ({ index, value }));
+function Ring({
+  segments,
+  total,
+  label,
+}: {
+  segments: { value: number; color: string }[];
+  total?: number;
+  label: string;
+}) {
+  const sum = segments.reduce((acc, segment) => acc + segment.value, 0);
+  const denominator = total ?? (sum || 1);
+  let offset = 0;
 
   return (
-    <div className="h-8 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={chartData} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
-          <Area
-            type="monotone"
-            dataKey="value"
-            stroke={color}
-            fill={color}
-            fillOpacity={0.15}
-            strokeWidth={1.5}
-            dot={data.length === 1 ? { r: 2, fill: color, strokeWidth: 0 } : false}
-            isAnimationActive={false}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
+    <div className="relative flex size-16 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 36 36" className="size-16 -rotate-90" aria-hidden="true">
+        <circle
+          cx="18"
+          cy="18"
+          r="15.5"
+          fill="none"
+          stroke="var(--secondary)"
+          strokeWidth="3.5"
+        />
+        {segments.map((segment, index) => {
+          const percent = Math.max(0, Math.min(100, (segment.value / denominator) * 100));
+          const circle = (
+            <circle
+              key={index}
+              cx="18"
+              cy="18"
+              r="15.5"
+              pathLength={100}
+              fill="none"
+              stroke={segment.color}
+              strokeWidth="3.5"
+              strokeDasharray={`${percent} ${100 - percent}`}
+              strokeDashoffset={-offset}
+            />
+          );
+          offset += percent;
+          return circle;
+        })}
+      </svg>
+      <span className="absolute text-body-xxs font-semibold text-foreground">
+        {label}
+      </span>
     </div>
   );
-}
-
-function KpiCard({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  trend,
-  trendColor = "var(--chart-2)",
-}: {
-  label: string;
-  value: ReactNode;
-  hint: string;
-  icon: typeof FileText;
-  trend?: number[];
-  trendColor?: string;
-}) {
-  return (
-    <Card size="sm" className="gap-1">
-      <CardHeader>
-        <CardDescription className="flex items-center gap-2 text-body-xs">
-          <Icon aria-hidden="true" className="size-3.5 text-primary" />
-          {label}
-        </CardDescription>
-        <CardTitle className="text-title-s tabular-nums">{value}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-1.5 text-body-xxs text-muted-foreground">
-        <p>{hint}</p>
-        {trend ? <Sparkline data={trend} color={trendColor} /> : null}
-      </CardContent>
-    </Card>
-  );
-}
-
-function monthKey(value: string) {
-  return value.slice(0, 7);
 }
 
 export function VisualizedData() {
@@ -344,6 +330,11 @@ export function VisualizedData() {
   const bidDocumentRevenue = bidDocuments.reduce((sum, batch) => sum + batch.revenue, 0);
   const totalLots = batches.reduce((sum, batch) => sum + batch.totalLots, 0);
   const totalBatches = batches.length + bidDocuments.length;
+  const combinedRevenue = disposalRevenue + bidDocumentRevenue;
+  const disposalShare =
+    combinedRevenue > 0 ? (disposalRevenue / combinedRevenue) * 100 : 0;
+  const bidDocumentShare =
+    combinedRevenue > 0 ? (bidDocumentRevenue / combinedRevenue) * 100 : 0;
 
   const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
   const ownerRevenue = new Map<string, { disposal: number; bidDocument: number }>();
@@ -378,22 +369,6 @@ export function VisualizedData() {
     }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 8);
-
-  const monthly = new Map<string, { disposal: number; bidDocument: number }>();
-
-  for (const batch of batches) {
-    const key = monthKey(batch.createdAt);
-    const entry = monthly.get(key) ?? { disposal: 0, bidDocument: 0 };
-    entry.disposal += batch.totalRevenue;
-    monthly.set(key, entry);
-  }
-
-  for (const batch of bidDocuments) {
-    const key = monthKey(batch.createdAt);
-    const entry = monthly.get(key) ?? { disposal: 0, bidDocument: 0 };
-    entry.bidDocument += batch.revenue;
-    monthly.set(key, entry);
-  }
 
   const lotOutcomes = [
     {
@@ -491,20 +466,6 @@ export function VisualizedData() {
     batches.map((batch) => batch.totalRevenue),
   );
 
-  const monthlyCounts = new Map<string, number>();
-  for (const batch of [...batches, ...bidDocuments]) {
-    const key = monthKey(batch.createdAt);
-    monthlyCounts.set(key, (monthlyCounts.get(key) ?? 0) + 1);
-  }
-
-  const monthKeys = [...monthly.keys()].sort((a, b) => a.localeCompare(b));
-  const disposalTrend = monthKeys.map((key) => monthly.get(key)?.disposal ?? 0);
-  const bidDocumentTrend = monthKeys.map((key) => monthly.get(key)?.bidDocument ?? 0);
-  const combinedTrend = monthKeys.map(
-    (key) => (monthly.get(key)?.disposal ?? 0) + (monthly.get(key)?.bidDocument ?? 0),
-  );
-  const batchesTrend = monthKeys.map((key) => monthlyCounts.get(key) ?? 0);
-
   const vatChartData = owners
     .map((owner) => {
       const ownerBatches = batches.filter(
@@ -536,45 +497,139 @@ export function VisualizedData() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          label="Disposal revenue"
-          value={<Money value={disposalRevenue} compact iconClassName="size-4" />}
-          hint={`${batches.length} batches · ${compactNumber.format(totalLots)} lots`}
-          icon={FileText}
-          trend={disposalTrend}
-          trendColor={COLORS.disposal}
-        />
-        <KpiCard
-          label="Bid document revenue"
-          value={<Money value={bidDocumentRevenue} compact iconClassName="size-4" />}
-          hint={`${bidDocuments.length} batches · purchase × 100`}
-          icon={BarChart3}
-          trend={bidDocumentTrend}
-          trendColor={COLORS.bidDocument}
-        />
-        <KpiCard
-          label="Total batches"
-          value={compactNumber.format(totalBatches)}
-          hint={`${batches.length} disposal · ${bidDocuments.length} bid document`}
-          icon={Boxes}
-          trend={batchesTrend}
-          trendColor="var(--chart-3)"
-        />
-        <KpiCard
-          label="Combined revenue"
-          value={
-            <Money
-              value={disposalRevenue + bidDocumentRevenue}
-              compact
-              iconClassName="size-4"
-            />
-          }
-          hint="Disposal + bid document, no VAT"
-          icon={BarChart3}
-          trend={combinedTrend}
-          trendColor={COLORS.disposal}
-        />
+      <div className="space-y-3">
+        <div className="rounded-2xl bg-primary p-5 text-primary-foreground sm:p-6 lg:p-8">
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="min-w-0">
+              <p className="text-body-s font-medium text-primary-foreground/80">
+                Combined revenue, no VAT
+              </p>
+              <p className="mt-2 flex items-center gap-2 sm:gap-3">
+                <FintrackIcon className="size-7 shrink-0 sm:size-9" />
+                <span className="text-title-l font-bold tracking-tight sm:text-title-xl lg:text-title-xxl">
+                  {compactAmount.format(combinedRevenue)}
+                </span>
+              </p>
+            </div>
+
+            <div className="w-full space-y-3 lg:max-w-md">
+              {[
+                {
+                  label: "Disposal",
+                  value: disposalRevenue,
+                  share: disposalShare,
+                  color: "var(--primary-foreground)",
+                },
+                {
+                  label: "Bid documents",
+                  value: bidDocumentRevenue,
+                  share: bidDocumentShare,
+                  color: "var(--chart-4)",
+                },
+              ].map((entry) => (
+                <div key={entry.label}>
+                  <div className="flex items-center justify-between gap-3 text-body-xs font-medium">
+                    <span>
+                      {entry.label}{" "}
+                      <span className="text-primary-foreground/70">
+                        {entry.share.toFixed(2)}%
+                      </span>
+                    </span>
+                    <span className="tabular-nums">
+                      {compactAmount.format(entry.value)}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-primary-foreground/20">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${entry.share}%`,
+                        backgroundColor: entry.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-body-s text-muted-foreground">Disposal revenue</p>
+                <p className="mt-2 flex items-center gap-2 text-title-s font-semibold text-foreground">
+                  <FintrackIcon className="size-5 text-primary" />
+                  {compactAmount.format(disposalRevenue)}
+                </p>
+                <p className="mt-2 text-body-xs text-muted-foreground">
+                  {batches.length} batches, {compactNumber.format(totalLots)} lots
+                </p>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <Ring
+                  segments={[{ value: disposalShare, color: "var(--primary)" }]}
+                  total={100}
+                  label={`${disposalShare.toFixed(1)}%`}
+                />
+                <span className="text-body-xxs text-muted-foreground">of revenue</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-body-s text-muted-foreground">
+                  Bid document revenue
+                </p>
+                <p className="mt-2 flex items-center gap-2 text-title-s font-semibold text-foreground">
+                  <FintrackIcon className="size-5 text-primary" />
+                  {compactAmount.format(bidDocumentRevenue)}
+                </p>
+                <p className="mt-2 text-body-xs text-muted-foreground">
+                  {bidDocuments.length} batches, purchases × 100
+                </p>
+              </div>
+              <span
+                className="relative mt-1 flex size-14 shrink-0 items-center justify-center"
+                aria-hidden="true"
+              >
+                <span className="absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-xl bg-accent" />
+                <span className="relative flex size-14 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                  <Files className="size-6" />
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-body-s text-muted-foreground">Total batches</p>
+                <p className="mt-2 text-title-s font-semibold tabular-nums text-foreground">
+                  {compactNumber.format(totalBatches)}
+                </p>
+                <p className="mt-2 text-body-xs text-muted-foreground">
+                  {batches.length} disposal, {bidDocuments.length} bid document
+                </p>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <Ring
+                  segments={[
+                    { value: batches.length, color: "var(--primary)" },
+                    { value: bidDocuments.length, color: "var(--chart-4)" },
+                  ]}
+                  label={`${batches.length} / ${bidDocuments.length}`}
+                />
+                <span className="text-body-xxs text-muted-foreground">
+                  batch split
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-3 xl:grid-cols-4">
