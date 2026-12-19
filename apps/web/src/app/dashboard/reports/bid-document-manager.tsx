@@ -62,6 +62,7 @@ import {
   ArrowLeft,
   Building2,
   Check,
+  ChevronDown,
   FileText,
   LoaderCircle,
   Pencil,
@@ -642,6 +643,7 @@ export function BidDocumentManager({
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  const [collapsedOwnerIds, setCollapsedOwnerIds] = useState<Set<string>>(new Set());
 
   const ownerFilterId = useId();
   const statusFilterId = useId();
@@ -670,6 +672,134 @@ export function BidDocumentManager({
   const owners = ownersQuery.data ?? [];
   const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
   const maxRevenue = Math.max(...batches.map((batch) => batch.revenue), 0);
+  const bidColumnCount = canManage ? (canDelete ? 6 : 5) : 4;
+  const openBatches = batches.filter((batch) => batch.status === "open");
+  const closedBatches = batches.filter((batch) => batch.status === "closed");
+
+  function toggleOwnerGroup(ownerId: string) {
+    setCollapsedOwnerIds((current) => {
+      const next = new Set(current);
+
+      if (next.has(ownerId)) {
+        next.delete(ownerId);
+      } else {
+        next.add(ownerId);
+      }
+
+      return next;
+    });
+  }
+
+  const ownerGroups = (() => {
+    const groups = new Map<string, BidDocumentBatchListItem[]>();
+
+    for (const batch of batches) {
+      const key = batch.productOwnerId ?? "unassigned";
+      const items = groups.get(key) ?? [];
+      items.push(batch);
+      groups.set(key, items);
+    }
+
+    return [...groups.entries()]
+      .map(([ownerId, items]) => ({
+        ownerId,
+        name:
+          ownerId === "unassigned"
+            ? "Unassigned"
+            : (ownerNames.get(ownerId) ?? "Unknown owner"),
+        items: [...items].sort((a, b) =>
+          a.status === b.status ? 0 : a.status === "open" ? -1 : 1,
+        ),
+        revenue: items.reduce((sum, batch) => sum + batch.revenue, 0),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  })();
+
+  function renderBidRow(batch: BidDocumentBatchListItem) {
+    if (!canManage) {
+      return (
+        <TableRow key={batch.id}>
+          <TableCell className="font-medium">{batch.name}</TableCell>
+          <TableCell>
+            <Badge variant={batch.status === "open" ? "success" : "destructive"}>
+              {BATCH_STATUS_LABELS[batch.status]}
+            </Badge>
+          </TableCell>
+          <TableCell className="text-right tabular-nums">
+            {amountFormatter.format(batch.totalPurchase)}
+          </TableCell>
+          <TableCell className="text-right">
+            <RevenueValue amount={batch.revenue} max={maxRevenue} />
+          </TableCell>
+        </TableRow>
+      );
+    }
+
+    return (
+      <TableRow
+        key={batch.id}
+        className={
+          selectedIds.has(batch.id)
+            ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
+            : undefined
+        }
+      >
+        {canDelete ? (
+          <TableCell className="w-10">
+            <Checkbox
+              aria-label={`Select ${batch.name}`}
+              checked={selectedIds.has(batch.id)}
+              onCheckedChange={(checked) =>
+                toggleSelected(batch.id, Boolean(checked))
+              }
+            />
+          </TableCell>
+        ) : null}
+        <TableCell className="font-medium">{batch.name}</TableCell>
+        <TableCell>
+          <Badge variant={batch.status === "open" ? "success" : "destructive"}>
+            {BATCH_STATUS_LABELS[batch.status]}
+          </Badge>
+        </TableCell>
+        <TableCell className="text-right tabular-nums">
+          {amountFormatter.format(batch.totalPurchase)}
+        </TableCell>
+        <TableCell className="text-right">
+          <RevenueValue amount={batch.revenue} plain />
+        </TableCell>
+        <TableCell>
+          <div className="flex items-center justify-end gap-1">
+            {canUpdate ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Edit ${batch.name}`}
+                onClick={() => setFormDialog({ mode: "edit", batch })}
+              >
+                <Pencil aria-hidden="true" className="size-3.5" />
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete ${batch.name}`}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => setDeleteTarget(batch)}
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+              </Button>
+            ) : null}
+            {!canUpdate && !canDelete ? (
+              <span className="text-body-xxs text-muted-foreground">View only</span>
+            ) : null}
+          </div>
+        </TableCell>
+      </TableRow>
+    );
+  }
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -1029,7 +1159,6 @@ export function BidDocumentManager({
                   ) : null}
                   <TableHead>Batch</TableHead>
                   <TableHead>Bid type</TableHead>
-                  {canManage ? <TableHead>Product owner</TableHead> : null}
                   <TableHead className="text-right">Total purchase</TableHead>
                   <TableHead className="text-right">Revenue</TableHead>
                   {canManage ? (
@@ -1038,123 +1167,66 @@ export function BidDocumentManager({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {canManage
-                  ? batches.map((batch) => (
-                      <TableRow
-                        key={batch.id}
-                        className={
-                          selectedIds.has(batch.id)
-                            ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
-                            : undefined
-                        }
-                      >
-                        {canDelete ? (
-                          <TableCell className="w-10">
-                            <Checkbox
-                              aria-label={`Select ${batch.name}`}
-                              checked={selectedIds.has(batch.id)}
-                              onCheckedChange={(checked) =>
-                                toggleSelected(batch.id, Boolean(checked))
+                {ownerGroups.map((group) => {
+                  const isCollapsed = collapsedOwnerIds.has(group.ownerId);
+
+                  return (
+                    <Fragment key={group.ownerId}>
+                      <TableRow className="bg-secondary/25 hover:bg-secondary/35">
+                        <TableCell colSpan={bidColumnCount} className="p-0">
+                          <button
+                            type="button"
+                            aria-expanded={!isCollapsed}
+                            onClick={() => toggleOwnerGroup(group.ownerId)}
+                            className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+                          >
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={
+                                isCollapsed
+                                  ? "size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform"
+                                  : "size-4 shrink-0 text-muted-foreground transition-transform"
                               }
                             />
-                          </TableCell>
-                        ) : null}
-                        <TableCell className="font-medium">{batch.name}</TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              batch.status === "open" ? "success" : "destructive"
-                            }
-                          >
-                            {BATCH_STATUS_LABELS[batch.status]}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {batch.productOwnerId
-                            ? (ownerNames.get(batch.productOwnerId) ?? "Unknown owner")
-                            : "Unassigned"}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {amountFormatter.format(batch.totalPurchase)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <RevenueValue amount={batch.revenue} plain />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center justify-end gap-1">
-                            {canUpdate ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Edit ${batch.name}`}
-                                onClick={() => setFormDialog({ mode: "edit", batch })}
-                              >
-                                <Pencil aria-hidden="true" className="size-3.5" />
-                              </Button>
-                            ) : null}
-                            {canDelete ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Delete ${batch.name}`}
-                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => setDeleteTarget(batch)}
-                              >
-                                <Trash2 aria-hidden="true" className="size-3.5" />
-                              </Button>
-                            ) : null}
-                            {!canUpdate && !canDelete ? (
-                              <span className="text-body-xxs text-muted-foreground">
-                                View only
-                              </span>
-                            ) : null}
-                          </div>
+                            <Building2
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-primary"
+                            />
+                            <span className="truncate text-body-s font-semibold text-foreground">
+                              {group.name}
+                            </span>
+                            <span className="text-body-xxs text-muted-foreground">
+                              {group.items.length}{" "}
+                              {group.items.length === 1 ? "batch" : "batches"}
+                            </span>
+                            <span className="ml-auto inline-flex items-center gap-1.5 text-body-xs font-medium tabular-nums text-foreground">
+                              <FintrackIcon className="size-3.5" />
+                              {amountFormatter.format(group.revenue)}
+                            </span>
+                          </button>
                         </TableCell>
                       </TableRow>
-                    ))
-                  : [
-                      { status: "open" as const, label: "Open subtotal" },
-                      { status: "closed" as const, label: "Closed subtotal" },
-                    ].map((group) => {
-                      const groupBatches = batches.filter(
-                        (batch) => batch.status === group.status,
-                      );
+                      {isCollapsed ? null : group.items.map(renderBidRow)}
+                    </Fragment>
+                  );
+                })}
 
-                      return (
-                        <Fragment key={group.status}>
-                          {groupBatches.map((batch) => (
-                            <TableRow key={batch.id}>
-                              <TableCell className="font-medium">{batch.name}</TableCell>
-                              <TableCell>
-                                <Badge
-                                  variant={
-                                    batch.status === "open" ? "success" : "destructive"
-                                  }
-                                >
-                                  {BATCH_STATUS_LABELS[batch.status]}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-right tabular-nums">
-                                {amountFormatter.format(batch.totalPurchase)}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <RevenueValue amount={batch.revenue} max={maxRevenue} />
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                          {groupBatches.length > 0 ? (
-                            <TotalsRow
-                              label={group.label}
-                              totals={summarizeBatches(groupBatches)}
-                              count={groupBatches.length}
-                              status={group.status}
-                            />
-                          ) : null}
-                        </Fragment>
-                      );
-                    })}
+                {!canManage && openBatches.length > 0 ? (
+                  <TotalsRow
+                    label="Open subtotal"
+                    totals={summarizeBatches(openBatches)}
+                    count={openBatches.length}
+                    status="open"
+                  />
+                ) : null}
+                {!canManage && closedBatches.length > 0 ? (
+                  <TotalsRow
+                    label="Closed subtotal"
+                    totals={summarizeBatches(closedBatches)}
+                    count={closedBatches.length}
+                    status="closed"
+                  />
+                ) : null}
                 {!canManage && statusFilter === ALL_STATUSES && batches.length > 0 ? (
                   <TotalsRow
                     label="Grand total"

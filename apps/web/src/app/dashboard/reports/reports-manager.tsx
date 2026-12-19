@@ -70,6 +70,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
   Info,
   LoaderCircle,
   Pencil,
@@ -969,6 +970,7 @@ export function ReportsManager({
   const [showVat, setShowVat] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  const [collapsedOwnerIds, setCollapsedOwnerIds] = useState<Set<string>>(new Set());
 
   const ownerFilterId = useId();
   const statusFilterId = useId();
@@ -1041,6 +1043,67 @@ export function ReportsManager({
 
   function batchOwnerName(batch: BatchListItem) {
     return ownerNames.get(batch.productOwnerId) ?? "Unknown owner";
+  }
+
+  function toggleOwnerGroup(ownerId: string) {
+    setCollapsedOwnerIds((current) => {
+      const next = new Set(current);
+
+      if (next.has(ownerId)) {
+        next.delete(ownerId);
+      } else {
+        next.add(ownerId);
+      }
+
+      return next;
+    });
+  }
+
+  const ownerGroups = useMemo(() => {
+    const groups = new Map<string, BatchListItem[]>();
+
+    for (const batch of batches) {
+      const items = groups.get(batch.productOwnerId) ?? [];
+      items.push(batch);
+      groups.set(batch.productOwnerId, items);
+    }
+
+    return [...groups.entries()]
+      .map(([ownerId, items]) => ({
+        ownerId,
+        name: ownerNames.get(ownerId) ?? "Unknown owner",
+        items: [...items].sort((a, b) =>
+          a.status === b.status ? 0 : a.status === "open" ? -1 : 1,
+        ),
+        totals: sumBatches(items),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [batches, ownerNames]);
+
+  const disposalColumnCount = canManage ? (canDelete ? 9 : 8) : 7;
+  const openBatches = batches.filter((batch) => batch.status === "open");
+  const closedBatches = batches.filter((batch) => batch.status === "closed");
+
+  function renderBatchRow(batch: BatchListItem) {
+    return (
+      <BatchRow
+        key={batch.id}
+        batch={batch}
+        canUpdate={canManage && canUpdate}
+        canDelete={canManage && canDelete}
+        showActions={canManage}
+        showOwner={false}
+        ownerName=""
+        plainRevenue={canManage}
+        withVat={showVat && batch.status === "open"}
+        maxRevenue={maxBatchRevenue}
+        selectable={canManage && canDelete}
+        selected={selectedIds.has(batch.id)}
+        onSelectedChange={(selected) => toggleSelected(batch.id, selected)}
+        onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
+        onDelete={(target) => setDeleteTarget(target)}
+      />
+    );
   }
 
   const create = useMutation(
@@ -1384,7 +1447,6 @@ export function ReportsManager({
                   ) : null}
                   <TableHead>Batch</TableHead>
                   <TableHead>Bid type</TableHead>
-                  {canManage ? <TableHead>Product owner</TableHead> : null}
                   <TableHead className="text-right">Total lots</TableHead>
                   <TableHead className="text-right">Approved</TableHead>
                   <TableHead className="text-right">Rejected</TableHead>
@@ -1396,76 +1458,70 @@ export function ReportsManager({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {canManage
-                  ? batches.map((batch) => (
-                      <BatchRow
-                        key={batch.id}
-                        batch={batch}
-                        canUpdate={canUpdate}
-                        canDelete={canDelete}
-                        showActions
-                        showOwner
-                        ownerName={
-                          ownerNames.get(batch.productOwnerId) ?? "Unknown owner"
-                        }
-                        plainRevenue
-                        withVat={showVat && batch.status === "open"}
-                        maxRevenue={maxBatchRevenue}
-                        selectable={canDelete}
-                        selected={selectedIds.has(batch.id)}
-                        onSelectedChange={(selected) =>
-                          toggleSelected(batch.id, selected)
-                        }
-                        onEdit={(target) => setFormDialog({ mode: "edit", batch: target })}
-                        onDelete={(target) => setDeleteTarget(target)}
-                      />
-                    ))
-                  : [
-                      { status: "open" as const, label: "Open subtotal" },
-                      { status: "closed" as const, label: "Closed subtotal" },
-                    ].map((group) => {
-                      const groupBatches = batches.filter(
-                        (batch) => batch.status === group.status,
-                      );
+                {ownerGroups.map((group) => {
+                  const isCollapsed = collapsedOwnerIds.has(group.ownerId);
 
-                      return (
-                        <Fragment key={group.status}>
-                          {groupBatches.map((batch) => (
-                            <BatchRow
-                              key={batch.id}
-                              batch={batch}
-                              canUpdate={false}
-                              canDelete={false}
-                              showActions={false}
-                              showOwner={false}
-                              ownerName=""
-                              plainRevenue={false}
-                              withVat={showVat && batch.status === "open"}
-                              maxRevenue={maxBatchRevenue}
-                              selectable={false}
-                              selected={false}
-                              onSelectedChange={() => {}}
-                              onEdit={() => {}}
-                              onDelete={() => {}}
+                  return (
+                    <Fragment key={group.ownerId}>
+                      <TableRow className="bg-secondary/25 hover:bg-secondary/35">
+                        <TableCell colSpan={disposalColumnCount} className="p-0">
+                          <button
+                            type="button"
+                            aria-expanded={!isCollapsed}
+                            onClick={() => toggleOwnerGroup(group.ownerId)}
+                            className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+                          >
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={cn(
+                                "size-4 shrink-0 text-muted-foreground transition-transform",
+                                isCollapsed && "-rotate-90",
+                              )}
                             />
-                          ))}
-                          {groupBatches.length > 0 ? (
-                            <BatchTotalsRow
-                              label={group.label}
-                              totals={sumBatches(groupBatches)}
-                              count={groupBatches.length}
-                              status={group.status}
-                              vatAmount={
-                                showVat && group.status === "open"
-                                  ? sumBatches(groupBatches).totalRevenue * VAT_RATE
-                                  : 0
-                              }
-                              selectable={false}
+                            <Building2
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-primary"
                             />
-                          ) : null}
-                        </Fragment>
-                      );
-                    })}
+                            <span className="truncate text-body-s font-semibold text-foreground">
+                              {group.name}
+                            </span>
+                            <span className="text-body-xxs text-muted-foreground">
+                              {group.items.length}{" "}
+                              {group.items.length === 1 ? "batch" : "batches"}
+                            </span>
+                            <span className="ml-auto inline-flex items-center gap-1.5 text-body-xs font-medium tabular-nums text-foreground">
+                              <FintrackIcon className="size-3.5" />
+                              {amountFormatter.format(group.totals.totalRevenue)}
+                            </span>
+                          </button>
+                        </TableCell>
+                      </TableRow>
+                      {isCollapsed ? null : group.items.map(renderBatchRow)}
+                    </Fragment>
+                  );
+                })}
+
+                {!canManage && openBatches.length > 0 ? (
+                  <BatchTotalsRow
+                    label="Open subtotal"
+                    totals={sumBatches(openBatches)}
+                    count={openBatches.length}
+                    status="open"
+                    vatAmount={
+                      showVat ? sumBatches(openBatches).totalRevenue * VAT_RATE : 0
+                    }
+                    selectable={false}
+                  />
+                ) : null}
+                {!canManage && closedBatches.length > 0 ? (
+                  <BatchTotalsRow
+                    label="Closed subtotal"
+                    totals={sumBatches(closedBatches)}
+                    count={closedBatches.length}
+                    status="closed"
+                    selectable={false}
+                  />
+                ) : null}
                 {!canManage && statusFilter === ALL_STATUSES && batches.length > 0 ? (
                   <BatchTotalsRow
                     label="Grand total"
