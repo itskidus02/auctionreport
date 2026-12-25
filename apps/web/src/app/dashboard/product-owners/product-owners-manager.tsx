@@ -13,6 +13,12 @@ import {
 } from "@auctionreport/api/product-owners";
 import type { ProjectManagerListItem } from "@auctionreport/api/project-managers";
 import { Button } from "@auctionreport/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@auctionreport/ui/components/dialog";
 import { Input } from "@auctionreport/ui/components/input";
 import { Label } from "@auctionreport/ui/components/label";
 import {
@@ -35,6 +41,7 @@ import {
   ImageIcon,
   LoaderCircle,
   LockKeyhole,
+  Pencil,
   Plus,
   X,
 } from "lucide-react";
@@ -94,6 +101,118 @@ function formatDate(value: string) {
   );
 }
 
+function LogoField({
+  logo,
+  existingLogoUrl,
+  isReading,
+  error,
+  onLogoChange,
+  onReadingChange,
+  onError,
+  disabled,
+}: {
+  logo: LogoSelection | null;
+  existingLogoUrl?: string | null;
+  isReading: boolean;
+  error: string | null;
+  onLogoChange: (logo: LogoSelection | null) => void;
+  onReadingChange: (value: boolean) => void;
+  onError: (message: string | null) => void;
+  disabled: boolean;
+}) {
+  const logoId = useId();
+  const logoErrorId = useId();
+  const preview = logo?.preview ?? existingLogoUrl ?? null;
+
+  async function handleLogoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+
+    onError(null);
+
+    if (!file) {
+      onLogoChange(null);
+      return;
+    }
+
+    if (!isAllowedLogoType(file.type)) {
+      onLogoChange(null);
+      onError(LOGO_TYPE_ERROR);
+      event.target.value = "";
+      return;
+    }
+
+    if (!isLogoWithinLimit(file.size)) {
+      onLogoChange(null);
+      onError(LOGO_SIZE_ERROR);
+      event.target.value = "";
+      return;
+    }
+
+    onReadingChange(true);
+
+    try {
+      const base64 = await readFileAsBase64(file);
+      onLogoChange({
+        file,
+        base64,
+        contentType: file.type,
+        preview: `data:${file.type};base64,${base64}`,
+      });
+    } catch {
+      onLogoChange(null);
+      onError("Could not read that image. Try another file.");
+      event.target.value = "";
+    } finally {
+      onReadingChange(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={logoId}>Logo{existingLogoUrl ? " (optional)" : ""}</Label>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-secondary/50">
+          {preview ? (
+            // A local data URL or the existing logo endpoint; no upload happens here.
+            <img
+              src={preview}
+              alt={logo ? "Selected logo preview" : "Current logo"}
+              className="size-full object-contain"
+            />
+          ) : (
+            <ImageIcon aria-hidden="true" className="size-6 text-muted-foreground" />
+          )}
+        </div>
+
+        <div className="min-w-0 space-y-2">
+          <Input
+            id={logoId}
+            type="file"
+            accept={ALLOWED_LOGO_TYPES.join(",")}
+            onChange={handleLogoChange}
+            disabled={disabled || isReading}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? logoErrorId : undefined}
+            className="h-auto cursor-pointer py-2 file:mr-3"
+          />
+          <p className="truncate text-body-xxs text-muted-foreground">
+            {logo
+              ? `${logo.file.name} · ${formatBytes(logo.file.size)}`
+              : existingLogoUrl
+                ? "Keep current logo, or choose a file to replace it."
+                : `${ALLOWED_LOGO_TYPES_LABEL} · under ${MAX_LOGO_LABEL}`}
+          </p>
+        </div>
+      </div>
+      {error ? (
+        <p id={logoErrorId} role="alert" className="text-body-s text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function CreateProductOwnerForm({
   projectManagers,
   onCancel,
@@ -106,6 +225,7 @@ function CreateProductOwnerForm({
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
+  const [amharicName, setAmharicName] = useState("");
   const [logo, setLogo] = useState<LogoSelection | null>(null);
   const [projectManagerId, setProjectManagerId] = useState<string>("none");
   const [error, setError] = useState<string | null>(null);
@@ -113,10 +233,9 @@ function CreateProductOwnerForm({
   const [isReading, setIsReading] = useState(false);
 
   const nameId = useId();
-  const logoId = useId();
+  const amharicNameId = useId();
   const projectManagerId_ = useId();
   const nameErrorId = useId();
-  const logoErrorId = useId();
 
   const create = useMutation(
     trpc.productOwners.create.mutationOptions({
@@ -132,50 +251,6 @@ function CreateProductOwnerForm({
       },
     }),
   );
-
-  async function handleLogoChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
-
-    setLogoError(null);
-    setError(null);
-
-    if (!file) {
-      setLogo(null);
-      return;
-    }
-
-    if (!isAllowedLogoType(file.type)) {
-      setLogo(null);
-      setLogoError(LOGO_TYPE_ERROR);
-      event.target.value = "";
-      return;
-    }
-
-    if (!isLogoWithinLimit(file.size)) {
-      setLogo(null);
-      setLogoError(LOGO_SIZE_ERROR);
-      event.target.value = "";
-      return;
-    }
-
-    setIsReading(true);
-
-    try {
-      const base64 = await readFileAsBase64(file);
-      setLogo({
-        file,
-        base64,
-        contentType: file.type,
-        preview: `data:${file.type};base64,${base64}`,
-      });
-    } catch {
-      setLogo(null);
-      setLogoError("Could not read that image. Try another file.");
-      event.target.value = "";
-    } finally {
-      setIsReading(false);
-    }
-  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -195,6 +270,7 @@ function CreateProductOwnerForm({
     setError(null);
     create.mutate({
       name: trimmedName,
+      amharicName: amharicName.trim() || null,
       logo: { base64: logo.base64, contentType: logo.contentType },
       projectManagerId: projectManagerId === "none" ? null : projectManagerId,
     });
@@ -227,64 +303,60 @@ function CreateProductOwnerForm({
       </div>
 
       <div className="mt-5 grid gap-5 md:grid-cols-[1fr_1.2fr]">
-        <div className="space-y-2">
-          <Label htmlFor={nameId}>Company name</Label>
-          <Input
-            id={nameId}
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              if (error) {
-                setError(null);
-              }
-            }}
-            placeholder="e.g. Northwind Auctions"
-            maxLength={120}
-            autoFocus
-            disabled={create.isPending}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? nameErrorId : undefined}
-          />
-          <p className="text-body-xxs text-muted-foreground">
-            Shown on reports and in this list.
-          </p>
-        </div>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor={nameId}>Company name</Label>
+            <Input
+              id={nameId}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (error) {
+                  setError(null);
+                }
+              }}
+              placeholder="e.g. Northwind Auctions"
+              maxLength={120}
+              autoFocus
+              disabled={create.isPending}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? nameErrorId : undefined}
+            />
+            <p className="text-body-xxs text-muted-foreground">
+              Shown on reports and in this list.
+            </p>
+          </div>
 
-        <div className="space-y-2">
-          <Label htmlFor={logoId}>Logo</Label>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-secondary/50">
-              {logo ? (
-                // The preview is a local data URL; no network request is made.
-                <img
-                  src={logo.preview}
-                  alt="Selected logo preview"
-                  className="size-full object-contain"
-                />
-              ) : (
-                <ImageIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-              )}
-            </div>
-
-            <div className="min-w-0 space-y-2">
-              <Input
-                id={logoId}
-                type="file"
-                accept={ALLOWED_LOGO_TYPES.join(",")}
-                onChange={handleLogoChange}
-                disabled={create.isPending || isReading}
-                aria-invalid={logoError ? true : undefined}
-                aria-describedby={logoError ? logoErrorId : undefined}
-                className="h-auto cursor-pointer py-2 file:mr-3"
-              />
-              <p className="truncate text-body-xxs text-muted-foreground">
-                {logo
-                  ? `${logo.file.name} · ${formatBytes(logo.file.size)}`
-                  : `${ALLOWED_LOGO_TYPES_LABEL} · under ${MAX_LOGO_LABEL}`}
-              </p>
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor={amharicNameId}>Amharic names</Label>
+            <Input
+              id={amharicNameId}
+              value={amharicName}
+              onChange={(event) => setAmharicName(event.target.value)}
+              placeholder="e.g. አዳማ ጉምሩክ ኮሚሽን"
+              maxLength={120}
+              disabled={create.isPending}
+            />
+            <p className="text-body-xxs text-muted-foreground">
+              Optional. Enter the company name in Amharic.
+            </p>
           </div>
         </div>
+
+        <LogoField
+          logo={logo}
+          isReading={isReading}
+          error={logoError}
+          disabled={create.isPending}
+          onLogoChange={setLogo}
+          onReadingChange={setIsReading}
+          onError={(message) => {
+            setLogoError(message);
+            if (message) {
+              setError(null);
+            }
+          }}
+        />
       </div>
 
       <div className="mt-5 space-y-2">
@@ -326,16 +398,6 @@ function CreateProductOwnerForm({
         </p>
       ) : null}
 
-      {logoError ? (
-        <p
-          id={logoErrorId}
-          role="alert"
-          className="mt-2 text-body-s text-destructive"
-        >
-          {logoError}
-        </p>
-      ) : null}
-
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Button
           type="submit"
@@ -366,18 +428,191 @@ function CreateProductOwnerForm({
   );
 }
 
+function EditProductOwnerDialog({
+  owner,
+  projectManagers,
+  isSaving,
+  onClose,
+  onSubmit,
+}: {
+  owner: ProductOwnerListItem;
+  projectManagers: ProjectManagerListItem[];
+  isSaving: boolean;
+  onClose: () => void;
+  onSubmit: (values: {
+    name: string;
+    amharicName: string | null;
+    projectManagerId: string | null;
+    logo?: { base64: string; contentType: AllowedLogoType };
+  }) => void;
+}) {
+  const [name, setName] = useState(owner.name);
+  const [amharicName, setAmharicName] = useState(owner.amharicName ?? "");
+  const [projectManagerId, setProjectManagerId] = useState<string>(
+    owner.projectManagerId ?? "none",
+  );
+  const [logo, setLogo] = useState<LogoSelection | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [isReading, setIsReading] = useState(false);
+
+  const nameId = useId();
+  const amharicNameId = useId();
+  const projectManagerId_ = useId();
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const trimmedName = name.trim();
+
+    if (!trimmedName) {
+      setError("Enter the company name.");
+      return;
+    }
+
+    setError(null);
+    onSubmit({
+      name: trimmedName,
+      amharicName: amharicName.trim() || null,
+      projectManagerId: projectManagerId === "none" ? null : projectManagerId,
+      ...(logo
+        ? { logo: { base64: logo.base64, contentType: logo.contentType } }
+        : {}),
+    });
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !isSaving) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-xl">
+        <DialogTitle>Edit product owner</DialogTitle>
+        <DialogDescription>
+          Update the company name, Amharic names, logo, or project manager.
+        </DialogDescription>
+
+        <form className="mt-4 grid gap-5" onSubmit={handleSubmit}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={nameId}>Company name</Label>
+              <Input
+                id={nameId}
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  if (error) {
+                    setError(null);
+                  }
+                }}
+                placeholder="e.g. Northwind Auctions"
+                maxLength={120}
+                autoFocus
+                disabled={isSaving}
+                aria-invalid={error ? true : undefined}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor={amharicNameId}>Amharic names</Label>
+              <Input
+                id={amharicNameId}
+                value={amharicName}
+                onChange={(event) => setAmharicName(event.target.value)}
+                placeholder="e.g. አዳማ ጉምሩክ ኮሚሽን"
+                maxLength={120}
+                disabled={isSaving}
+              />
+            </div>
+          </div>
+
+          <LogoField
+            logo={logo}
+            existingLogoUrl={owner.logoUrl}
+            isReading={isReading}
+            error={logoError}
+            disabled={isSaving}
+            onLogoChange={setLogo}
+            onReadingChange={setIsReading}
+            onError={setLogoError}
+          />
+
+          <div className="space-y-2">
+            <Label htmlFor={projectManagerId_}>Project manager</Label>
+            <Select
+              value={projectManagerId}
+              onValueChange={(value) =>
+                setProjectManagerId(typeof value === "string" ? value : "none")
+              }
+              disabled={isSaving}
+            >
+              <SelectTrigger id={projectManagerId_} className="w-full">
+                <SelectValue>
+                  {(value) =>
+                    value === "none" || typeof value !== "string"
+                      ? "Unassigned"
+                      : (projectManagers.find((manager) => manager.id === value)
+                          ?.name ?? "Unassigned")
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Unassigned</SelectItem>
+                {projectManagers.map((manager) => (
+                  <SelectItem key={manager.id} value={manager.id}>
+                    {manager.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {error ? (
+            <p role="alert" className="text-body-s text-destructive">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={isSaving}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" className="gap-2" disabled={isSaving || isReading}>
+              {isSaving ? (
+                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+              ) : null}
+              {isSaving ? "Saving..." : "Save changes"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ProductOwnerCard({
   owner,
   projectManagers,
   canUpdate,
   isAssigning,
   onAssign,
+  onEdit,
 }: {
   owner: ProductOwnerListItem;
   projectManagers: ProjectManagerListItem[];
   canUpdate: boolean;
   isAssigning: boolean;
   onAssign: (owner: ProductOwnerListItem, projectManagerId: string | null) => void;
+  onEdit: (owner: ProductOwnerListItem) => void;
 }) {
   const managerName = owner.projectManagerId
     ? (projectManagers.find((manager) => manager.id === owner.projectManagerId)?.name ??
@@ -400,9 +635,34 @@ function ProductOwnerCard({
       </div>
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-body-m font-semibold text-foreground">
-          {owner.name}
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-body-m font-semibold text-foreground">
+              {owner.name}
+            </p>
+            {owner.amharicName ? (
+              <p
+                lang="am"
+                className="mt-0.5 truncate text-body-s text-foreground/85"
+                title={owner.amharicName}
+              >
+                {owner.amharicName}
+              </p>
+            ) : null}
+          </div>
+          {canUpdate ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Edit ${owner.name}`}
+              className="-mr-1 -mt-1 shrink-0"
+              onClick={() => onEdit(owner)}
+            >
+              <Pencil aria-hidden="true" className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
         <p className="mt-0.5 text-body-xs text-muted-foreground">
           Added {formatDate(owner.createdAt)}
         </p>
@@ -494,6 +754,7 @@ export function ProductOwnersManager({
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"owners" | "managers">("owners");
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<ProductOwnerListItem | null>(null);
 
   const ownersQuery = useQuery({
     ...trpc.productOwners.list.queryOptions(),
@@ -507,6 +768,22 @@ export function ProductOwnersManager({
 
   const owners = ownersQuery.data ?? [];
   const projectManagers = managersQuery.data ?? [];
+
+  const update = useMutation(
+    trpc.productOwners.update.mutationOptions({
+      onSuccess: (_result, variables) => {
+        toast.success(`Updated ${variables.name}`);
+        setEditTarget(null);
+        void queryClient.invalidateQueries({
+          queryKey: trpc.productOwners.list.pathKey(),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: trpc.projectManagers.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
 
   const assignProjectManager = useMutation(
     trpc.productOwners.assignProjectManager.mutationOptions({
@@ -535,8 +812,8 @@ export function ProductOwnersManager({
               Product Owners
             </h1>
             <p className="mt-2 max-w-2xl text-body-m text-muted-foreground">
-              Manage the companies behind your auctions. Each product owner has a name
-              and a logo under {MAX_LOGO_LABEL}.
+              Manage the companies behind your auctions. Each product owner has a
+              name, optional Amharic names, and a logo under {MAX_LOGO_LABEL}.
             </p>
           </div>
 
@@ -659,12 +936,23 @@ export function ProductOwnersManager({
                         projectManagerId,
                       })
                     }
+                    onEdit={(target) => setEditTarget(target)}
                   />
                 ))}
               </ul>
             )}
           </>
         )}
+
+        {editTarget ? (
+          <EditProductOwnerDialog
+            owner={editTarget}
+            projectManagers={projectManagers}
+            isSaving={update.isPending}
+            onClose={() => setEditTarget(null)}
+            onSubmit={(values) => update.mutate({ id: editTarget.id, ...values })}
+          />
+        ) : null}
           </TabsContent>
 
           <TabsContent value="managers" className="mt-4">

@@ -20,6 +20,7 @@ import { PROJECT_MANAGERS_COLLECTION } from "../project-managers";
 type ProductOwnerListRecord = {
   _id: ObjectId;
   name: string;
+  amharicName?: string | null;
   projectManagerId?: ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
@@ -37,6 +38,7 @@ type ProductOwnerLogo = {
 
 type ProductOwnerDocument = {
   name: string;
+  amharicName: string | null;
   logo: ProductOwnerLogo;
   projectManagerId?: ObjectId | null;
   createdBy: string;
@@ -53,12 +55,21 @@ const logoInput = z.object({
   contentType: z.enum(ALLOWED_LOGO_TYPES),
 });
 
+const nameInput = z
+  .string()
+  .trim()
+  .min(1, "Company name is required")
+  .max(120, "Company name must be 120 characters or fewer");
+
+const amharicNameInput = z
+  .string()
+  .trim()
+  .max(120, "Amharic names must be 120 characters or fewer")
+  .nullish();
+
 const createInput = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Company name is required")
-    .max(120, "Company name must be 120 characters or fewer"),
+  name: nameInput,
+  amharicName: amharicNameInput,
   logo: logoInput,
   projectManagerId: z.string().nullish(),
 });
@@ -133,6 +144,29 @@ function hasExpectedImageSignature(buffer: Buffer, type: AllowedLogoType) {
   return false;
 }
 
+/** Validates and converts a base64 logo upload into a MongoDB-stored logo. */
+function parseLogo(input: z.infer<typeof logoInput>): ProductOwnerLogo {
+  const data = Buffer.from(input.base64, "base64");
+
+  if (!isAllowedLogoType(input.contentType)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: LOGO_TYPE_ERROR });
+  }
+
+  if (!isLogoWithinLimit(data.byteLength)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: LOGO_SIZE_ERROR });
+  }
+
+  if (!hasExpectedImageSignature(data, input.contentType)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: LOGO_TYPE_ERROR });
+  }
+
+  return {
+    data: new Binary(data),
+    contentType: input.contentType,
+    size: data.byteLength,
+  };
+}
+
 export const productOwnersRouter = router({
   /**
    * Returns company metadata only. Image bytes stay in MongoDB and are served
@@ -146,6 +180,7 @@ export const productOwnersRouter = router({
         {
           projection: {
             name: 1,
+            amharicName: 1,
             createdAt: 1,
             updatedAt: 1,
             projectManagerId: 1,
@@ -164,6 +199,7 @@ export const productOwnersRouter = router({
       return {
         id,
         name: document.name,
+        amharicName: document.amharicName?.trim() || null,
         logoUrl: document.logo?.contentType
           ? `/api/product-owners/${id}/logo?v=${version}`
           : null,
@@ -181,20 +217,7 @@ export const productOwnersRouter = router({
     .mutation(async ({ ctx, input }) => {
       // Re-validate everything on the server. The browser check is only a
       // convenience for the person choosing the file.
-      const data = Buffer.from(input.logo.base64, "base64");
-
-      if (!isAllowedLogoType(input.logo.contentType)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: LOGO_TYPE_ERROR });
-      }
-
-      if (!isLogoWithinLimit(data.byteLength)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: LOGO_SIZE_ERROR });
-      }
-
-      if (!hasExpectedImageSignature(data, input.logo.contentType)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: LOGO_TYPE_ERROR });
-      }
-
+      const logo = parseLogo(input.logo);
       const now = new Date();
       const projectManagerId = await resolveProjectManager(
         ctx.db,
@@ -202,11 +225,8 @@ export const productOwnersRouter = router({
       );
       const document: ProductOwnerDocument = {
         name: input.name.trim(),
-        logo: {
-          data: new Binary(data),
-          contentType: input.logo.contentType,
-          size: data.byteLength,
-        },
+        amharicName: input.amharicName?.trim() || null,
+        logo,
         projectManagerId,
         createdBy: ctx.session.user.id,
         createdAt: now,
@@ -218,6 +238,52 @@ export const productOwnersRouter = router({
         .insertOne(document);
 
       return { id: String(result.insertedId) };
+    }),
+
+  /** Edit an existing product owner's name, Amharic names, logo, or manager. */
+  update: permissionProcedure("update")
+    .input(
+      z.object({
+        id: z.string().min(1),
+        name: nameInput,
+        amharicName: amharicNameInput,
+        logo: logoInput.nullish(),
+        projectManagerId: z.string().nullish(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const ownerId = toObjectId(input.id, "Product owner");
+      const owner = await ctx.db
+        .collection(PRODUCT_OWNER_COLLECTION)
+        .findOne({ _id: ownerId }, { projection: { _id: 1 } });
+
+      if (!owner) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Product owner not found" });
+      }
+
+      const set: Record<string, unknown> = {
+        name: input.name.trim(),
+        amharicName: input.amharicName?.trim() || null,
+        updatedAt: new Date(),
+      };
+
+      if (input.logo) {
+        set.logo = parseLogo(input.logo);
+      }
+
+      if (input.projectManagerId !== undefined) {
+        set.projectManagerId = await resolveProjectManager(
+          ctx.db,
+          input.projectManagerId,
+        );
+      }
+
+      await ctx.db.collection(PRODUCT_OWNER_COLLECTION).updateOne(
+        { _id: ownerId },
+        { $set: set },
+      );
+
+      return { ok: true };
     }),
 
   /** Reassign (or unassign) the project manager of an existing owner. */

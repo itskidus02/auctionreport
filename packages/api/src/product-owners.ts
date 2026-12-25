@@ -30,6 +30,7 @@ export function isAllowedLogoType(type: string): type is AllowedLogoType {
 export type ProductOwnerListItem = {
   id: string;
   name: string;
+  amharicName: string | null;
   logoUrl: string | null;
   logoSize: number | null;
   projectManagerId: string | null;
