@@ -67,6 +67,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  Printer,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -78,6 +79,7 @@ import { useTRPC } from "@/utils/trpc";
 
 import { BidDocumentCsvDialog } from "./bid-document-csv-dialog";
 import { DeleteBatchesDialog } from "./delete-batches-dialog";
+import { LetterPrintDialog } from "./letter-print-dialog";
 
 const ALL_OWNERS = "all";
 const ALL_STATUSES = "all";
@@ -643,6 +645,7 @@ export function BidDocumentManager({
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  const [isLetterOpen, setIsLetterOpen] = useState(false);
   const [collapsedOwnerIds, setCollapsedOwnerIds] = useState<Set<string>>(new Set());
 
   const ownerFilterId = useId();
@@ -672,7 +675,7 @@ export function BidDocumentManager({
   const owners = ownersQuery.data ?? [];
   const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
   const maxRevenue = Math.max(...batches.map((batch) => batch.revenue), 0);
-  const bidColumnCount = canManage ? (canDelete ? 6 : 5) : 4;
+  const bidColumnCount = canManage ? 6 : 4;
   const openBatches = batches.filter((batch) => batch.status === "open");
   const closedBatches = batches.filter((batch) => batch.status === "closed");
 
@@ -744,7 +747,7 @@ export function BidDocumentManager({
             : undefined
         }
       >
-        {canDelete ? (
+        {canManage ? (
           <TableCell className="w-10">
             <Checkbox
               aria-label={`Select ${batch.name}`}
@@ -1020,25 +1023,44 @@ export function BidDocumentManager({
             </Select>
           </div>
 
-          {canManage && canCreate ? (
+          {canManage ? (
             <div className="flex w-full gap-2 sm:w-auto">
               <Button
                 type="button"
                 variant="outline"
                 className="h-9 flex-1 gap-2 sm:flex-none"
-                onClick={() => setIsImportOpen(true)}
+                disabled={selectedIds.size === 0}
+                title={
+                  selectedIds.size === 0
+                    ? "Select one or more batches to print a letter"
+                    : "Print letter for selected batches"
+                }
+                onClick={() => setIsLetterOpen(true)}
               >
-                <Upload aria-hidden="true" className="size-4" />
-                Import CSV
+                <Printer aria-hidden="true" className="size-4" />
+                Print For letter
               </Button>
-              <Button
-                type="button"
-                className="h-9 flex-1 gap-2 sm:flex-none"
-                onClick={() => setFormDialog({ mode: "create" })}
-              >
-                <Plus aria-hidden="true" className="size-4" />
-                New batch
-              </Button>
+              {canCreate ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-9 flex-1 gap-2 sm:flex-none"
+                    onClick={() => setIsImportOpen(true)}
+                  >
+                    <Upload aria-hidden="true" className="size-4" />
+                    Import CSV
+                  </Button>
+                  <Button
+                    type="button"
+                    className="h-9 flex-1 gap-2 sm:flex-none"
+                    onClick={() => setFormDialog({ mode: "create" })}
+                  >
+                    <Plus aria-hidden="true" className="size-4" />
+                    New batch
+                  </Button>
+                </>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -1057,21 +1079,23 @@ export function BidDocumentManager({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {canManage && canDelete && selectedIds.size > 0 ? (
+          {canManage && selectedIds.size > 0 ? (
             <div className="flex items-center gap-1.5">
               <span className="text-body-xs text-muted-foreground">
                 {selectedIds.size} selected
               </span>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                className="h-7 gap-1.5"
-                onClick={() => setIsBulkDeleteOpen(true)}
-              >
-                <Trash2 aria-hidden="true" className="size-3.5" />
-                Delete selected
-              </Button>
+              {canDelete ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="h-7 gap-1.5"
+                  onClick={() => setIsBulkDeleteOpen(true)}
+                >
+                  <Trash2 aria-hidden="true" className="size-3.5" />
+                  Delete selected
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"
@@ -1082,6 +1106,11 @@ export function BidDocumentManager({
                 Clear
               </Button>
             </div>
+          ) : null}
+          {canManage && selectedIds.size === 0 && batches.length > 0 ? (
+            <p className="text-body-xs text-muted-foreground">
+              Select batches to enable Print For letter.
+            </p>
           ) : null}
           <p className="text-body-xs text-muted-foreground">
             {listQuery.isPending
@@ -1147,7 +1176,7 @@ export function BidDocumentManager({
             <Table>
               <TableHeader className="bg-secondary/30 [&_th]:h-10 [&_th]:text-body-xxs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:uppercase">
                 <TableRow className="hover:bg-transparent">
-                  {canManage && canDelete ? (
+                  {canManage ? (
                     <TableHead className="w-10">
                       <Checkbox
                         aria-label="Select all batches"
@@ -1278,6 +1307,13 @@ export function BidDocumentManager({
           isDeleting={removeMany.isPending}
           onCancel={() => setIsBulkDeleteOpen(false)}
           onConfirm={() => removeMany.mutate({ ids: [...selectedIds] })}
+        />
+      ) : null}
+
+      {isLetterOpen ? (
+        <LetterPrintDialog
+          batches={batches.filter((batch) => selectedIds.has(batch.id))}
+          onClose={() => setIsLetterOpen(false)}
         />
       ) : null}
     </div>

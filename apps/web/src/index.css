@@ -1,1 +1,206 @@
 @import "@auctionreport/ui/globals.css";
+
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+/* A4 letter preview (screen) */
+.letter-print-sheet {
+  position: relative;
+  width: 210mm;
+  height: 297mm;
+  flex: none;
+  overflow: hidden;
+  background: #ffffff;
+  color: #000000;
+  font-family: "Nyala", "Abyssinica SIL", "Noto Sans Ethiopic", var(--font-sans),
+    sans-serif;
+  font-size: 11pt;
+  line-height: 1.6;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.16);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.letter-print-sheet.letter-compact {
+  font-size: 9.5pt;
+  line-height: 1.42;
+}
+
+.letter-headart {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.letter-content {
+  position: relative;
+  z-index: 1;
+  padding: 33mm 18mm 0;
+}
+
+.letter-date-ref {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2mm;
+  margin-bottom: 12mm;
+}
+
+.letter-recipient {
+  margin-bottom: 8mm;
+}
+
+.letter-subject {
+  text-align: center;
+  margin-bottom: 9mm;
+}
+
+.letter-paragraph {
+  margin-bottom: 7mm;
+  text-align: justify;
+}
+
+.letter-lines {
+  margin: 0 0 7mm 0;
+  padding-left: 6mm;
+  list-style: none;
+}
+
+.letter-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1mm;
+  margin-bottom: 2.5mm;
+}
+
+.letter-bullet {
+  width: 5mm;
+  flex: none;
+}
+
+.letter-total {
+  margin-top: 6mm;
+}
+
+.letter-signature {
+  position: relative;
+  margin-top: 14mm;
+  text-align: right;
+}
+
+.letter-signature-name {
+  font-weight: 700;
+  margin-top: 10mm;
+}
+
+.letter-stamp {
+  display: block;
+  width: 52mm;
+  height: auto;
+  margin: 8mm 22mm 0 auto;
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+/* Editable preview fields: only Date and Ref No. are underlined, all others bold. */
+.letter-field {
+  display: inline-block;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #000000;
+  font: inherit;
+  line-height: 1.3;
+  padding: 0 2px;
+  text-align: center;
+  outline: none;
+  box-sizing: content-box;
+}
+
+.letter-field-bold {
+  font-weight: 700;
+}
+
+.letter-field-underlined {
+  border-bottom: 1px solid #000000;
+}
+
+.letter-field:focus {
+  background: rgba(0, 82, 242, 0.08);
+}
+
+/* Static print values rendered on the dedicated A4 print page. */
+.letter-value {
+  display: inline-block;
+  line-height: 1.3;
+  padding: 0 2px;
+  text-align: center;
+  box-sizing: content-box;
+  white-space: pre-wrap;
+}
+
+.letter-value-bold {
+  font-weight: 700;
+}
+
+.letter-value-underlined {
+  border-bottom: 1px solid #000000;
+}
+
+/* Dedicated A4 print page: no app chrome, no dialogs, no input borders. */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+  }
+
+  header,
+  footer,
+  .print-toolbar {
+    display: none !important;
+  }
+
+  .print-letter-page {
+    min-height: 0 !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+  }
+
+  .print-letter-page > div:last-child {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .letter-print-sheet {
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+  }
+}
