@@ -49,25 +49,25 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 2mm;
-  margin-bottom: 12mm;
+  margin-bottom: 8mm;
 }
 
 .letter-recipient {
-  margin-bottom: 8mm;
+  margin-bottom: 5mm;
 }
 
 .letter-subject {
   text-align: center;
-  margin-bottom: 9mm;
+  margin-bottom: 6mm;
 }
 
 .letter-paragraph {
-  margin-bottom: 7mm;
-  text-align: justify;
+  margin-bottom: 5mm;
+  text-align: start;
 }
 
 .letter-lines {
-  margin: 0 0 7mm 0;
+  margin: 0 0 5mm 0;
   padding-left: 6mm;
   list-style: none;
 }
@@ -76,7 +76,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 1mm;
+  gap: 0.5mm;
   margin-bottom: 2.5mm;
 }
 
@@ -86,12 +86,12 @@
 }
 
 .letter-total {
-  margin-top: 6mm;
+  margin-top: 3mm;
 }
 
 .letter-signature {
   position: relative;
-  margin-top: 14mm;
+  margin-top: 10mm;
   text-align: right;
 }
 
@@ -118,7 +118,7 @@
   color: #000000;
   font: inherit;
   line-height: 1.3;
-  padding: 0 2px;
+  padding: 0 1px;
   text-align: center;
   outline: none;
   box-sizing: content-box;
@@ -136,11 +136,22 @@
   background: rgba(0, 82, 242, 0.08);
 }
 
-/* Static print values rendered on the dedicated A4 print page. */
+/* Static off-screen A4 sheet used for printing and PDF export in the same tab. */
+.letter-print-portal {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 210mm;
+  height: 297mm;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Static print values rendered on the A4 print/PDF sheet. */
 .letter-value {
   display: inline-block;
   line-height: 1.3;
-  padding: 0 2px;
+  padding: 0 1px;
   text-align: center;
   box-sizing: content-box;
   white-space: pre-wrap;
@@ -154,7 +165,7 @@
   border-bottom: 1px solid #000000;
 }
 
-/* Dedicated A4 print page: no app chrome, no dialogs, no input borders. */
+/* Print only the static A4 sheet from <body>; hide the app and dialog chrome. */
 @media print {
   @page {
     size: A4 portrait;
@@ -171,26 +182,25 @@
     background: #ffffff !important;
   }
 
-  header,
-  footer,
-  .print-toolbar {
+  body > *:not(#letter-print-root) {
     display: none !important;
   }
 
-  .print-letter-page {
-    min-height: 0 !important;
+  #letter-print-root,
+  .letter-print-portal {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    display: block !important;
+    width: 210mm !important;
     height: 297mm !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: hidden !important;
     background: #ffffff !important;
-  }
-
-  .print-letter-page > div:last-child {
-    display: block !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: hidden !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    z-index: 9999 !important;
   }
 
   .letter-print-sheet {

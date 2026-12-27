@@ -5,8 +5,6 @@ import Footer from "@/components/footer";
 
 export default function ConditionalFooter() {
   const pathname = usePathname();
-  if (pathname?.startsWith("/dashboard") || pathname === "/print-letter") {
-    return null;
-  }
+  if (pathname?.startsWith("/dashboard")) return null;
   return <Footer />;
 }

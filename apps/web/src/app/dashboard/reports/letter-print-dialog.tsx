@@ -10,10 +10,13 @@ import {
 } from "@auctionreport/ui/components/dialog";
 import { Input } from "@auctionreport/ui/components/input";
 import { Label } from "@auctionreport/ui/components/label";
-import { Printer, X } from "lucide-react";
-import { useId, useState } from "react";
+import { Download, LoaderCircle, Printer, X } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { toPng } from "html-to-image";
+import { jsPDF } from "jspdf";
 
-export const LETTER_STORAGE_KEY = "auctionreport:letter-print";
+const PRINT_ROOT_ID = "letter-print-root";
 
 type LetterLine = {
   id: string;
@@ -70,57 +73,76 @@ type BlankProps = {
   value: string;
   label?: string;
   onChange?: (value: string) => void;
-  minChars?: number;
-  maxChars?: number;
   /** Only date and ref no. are underlined; all other fields are bold. */
   underlined?: boolean;
+  /** Width of an empty underlined blank. Bold blanks always fit their text. */
+  minChars?: number;
+  before?: string;
+  after?: string;
 };
 
 function Blank({
   value,
   label,
   onChange,
-  minChars = 6,
-  maxChars = 36,
   underlined = false,
+  minChars = 12,
+  before = " ",
+  after = " ",
 }: BlankProps) {
-  const width = Math.min(Math.max(value.length + 2, minChars), maxChars);
-  const style = { width: `${width}ch` };
+  const editable = Boolean(onChange);
+  const isEmpty = value.trim().length === 0;
 
-  if (!onChange) {
-    return (
-      <span
-        className={`letter-value ${underlined ? "letter-value-underlined" : "letter-value-bold"}`}
-        style={style}
-      >
-        {value || "\u00A0"}
-      </span>
-    );
+  // Empty non-underlined blanks collapse to a single space in print output.
+  if (!editable && isEmpty && !underlined) {
+    return before || after ? " " : null;
   }
 
-  return (
+  // Bold blanks size tightly to their content; underlined blanks keep a line.
+  const width = underlined
+    ? Math.max(value.length + 2, minChars)
+    : Math.max(value.length + 1, 2);
+  const style = { width: `${width}ch` };
+
+  const control = editable ? (
     <input
       type="text"
       value={value}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => onChange?.(event.target.value)}
       aria-label={label}
       className={`letter-field ${underlined ? "letter-field-underlined" : "letter-field-bold"}`}
       style={style}
     />
+  ) : (
+    <span
+      className={`letter-value ${underlined ? "letter-value-underlined" : "letter-value-bold"}`}
+      style={style}
+    >
+      {value || "\u00A0"}
+    </span>
+  );
+
+  return (
+    <>
+      {before}
+      {control}
+      {isEmpty && !underlined ? "" : after}
+    </>
   );
 }
 
-/** Shared A4 letter sheet used both in the editable preview and the print page. */
+/** Shared A4 letter sheet used in the editable preview, print output and PDF. */
 export function LetterSheet({
   values,
   onChange,
   onChangeLine,
+  sheetRef,
 }: {
   values: LetterValues;
   onChange?: <K extends keyof LetterValues>(key: K, value: LetterValues[K]) => void;
   onChangeLine?: (id: string, key: "name" | "amount", value: string) => void;
+  sheetRef?: React.Ref<HTMLElement>;
 }) {
-  const editable = Boolean(onChange);
   const isCompact = values.lines.length > 8;
 
   function field(key: keyof LetterValues) {
@@ -129,6 +151,7 @@ export function LetterSheet({
 
   return (
     <article
+      ref={sheetRef}
       className={`letter-print-sheet${isCompact ? " letter-compact" : ""}`}
       lang="am"
     >
@@ -143,36 +166,34 @@ export function LetterSheet({
       <div className="letter-content">
         <div className="letter-date-ref">
           <div>
-            <strong>ቀን፡</strong>{" "}
+            <strong>ቀን፡</strong>
             <Blank
               label="ቀን / Date"
               value={values.date}
               onChange={onChange ? field("date") : undefined}
-              minChars={12}
+              after=""
               underlined
             />
           </div>
           <div>
-            <strong>ቁጥር፡</strong>{" "}
+            <strong>ቁጥር፡</strong>
             <Blank
               label="ቁጥር / Ref No."
               value={values.refNo}
               onChange={onChange ? field("refNo") : undefined}
-              minChars={12}
+              after=""
               underlined
             />
           </div>
         </div>
 
         <p className="letter-recipient">
-          <strong>ለ ጉሙሩክ ኮሚሽን</strong>{" "}
+          <strong>ለ ጉሙሩክ ኮሚሽን</strong>
           <Blank
             label="Branch Name (recipient)"
             value={values.branchRecipient}
             onChange={onChange ? field("branchRecipient") : undefined}
-            minChars={10}
-            maxChars={28}
-          />{" "}
+          />
           <strong>ቅርንጫፍ ጽ/ቤት</strong>
         </p>
 
@@ -183,29 +204,25 @@ export function LetterSheet({
         </p>
 
         <p className="letter-paragraph">
-          በርዕሱ ለመግለፅ እንደተሞከረው{" "}
+          በርዕሱ ለመግለፅ እንደተሞከረው
           <Blank
             label="Branch Name (body)"
             value={values.branchBody}
             onChange={onChange ? field("branchBody") : undefined}
-            minChars={10}
-            maxChars={28}
-          />{" "}
-          ቅርንጫፍ ጽ/ቤት የጨረታ ቁጥር{" "}
+          />
+          ቅርንጫፍ ጽ/ቤት የጨረታ ቁጥር
           <Blank
             label="Tender No."
             value={values.tenderNo}
             onChange={onChange ? field("tenderNo") : undefined}
-            minChars={8}
+            after=""
           />
-          ፣{" "}
+          ፣
           <Blank
             label="Bid document count / no."
             value={values.documentNo}
             onChange={onChange ? field("documentNo") : undefined}
-            minChars={4}
-            maxChars={12}
-          />{" "}
+          />
           የጨረታ ሰነድ በኦክሽን ኢትዮጵያ ፕላትፎርም ላይ የተሸጠ ሲሆን የጨረታ ቁጥር፦
         </p>
 
@@ -221,8 +238,8 @@ export function LetterSheet({
                     ? (value) => onChangeLine(line.id, "name", value)
                     : undefined
                 }
-                minChars={16}
-                maxChars={48}
+                before=""
+                after=""
               />
               <span> (</span>
               <Blank
@@ -233,8 +250,8 @@ export function LetterSheet({
                     ? (value) => onChangeLine(line.id, "amount", value)
                     : undefined
                 }
-                minChars={5}
-                maxChars={16}
+                before=""
+                after=""
               />
               <span> ብር)</span>
             </li>
@@ -242,21 +259,20 @@ export function LetterSheet({
         </ul>
 
         <p className="letter-paragraph letter-total">
-          አጠቃላይ ሽያጭ ብር{" "}
+          አጠቃላይ ሽያጭ ብር
           <Blank
             label="Total sale amount"
             value={values.totalAmount}
             onChange={onChange ? field("totalAmount") : undefined}
-            minChars={8}
-            maxChars={20}
-          />{" "}
+            after=""
+          />
           (
           <Blank
             label="Total sale in words"
             value={values.totalWords}
             onChange={onChange ? field("totalWords") : undefined}
-            minChars={14}
-            maxChars={46}
+            before=""
+            after=""
           />
           ) በቅርንጫፍ ጽ/ቤቱ ስም ገቢ አድርገን የባንክ ስሊፕ ከዚህ ደብዳቤ ጋር
           አባሪ አድርገን የላክን መሆኑን በአክብሮት እንገልፃለን።
@@ -287,6 +303,8 @@ export function LetterPrintDialog({
   const [values, setValues] = useState<LetterValues>(() =>
     buildInitialValues(batches),
   );
+  const [isDownloading, setIsDownloading] = useState(false);
+  const pdfSheetRef = useRef<HTMLElement>(null);
   const dateId = useId();
   const refNoId = useId();
   const branchId = useId();
@@ -321,132 +339,183 @@ export function LetterPrintDialog({
     }));
   }
 
-  function openPrintPage() {
-    sessionStorage.setItem(LETTER_STORAGE_KEY, JSON.stringify(values));
-    const printWindow = window.open("/print-letter", "_blank");
-    if (!printWindow) {
-      // Pop-up blocked: navigate this tab so the user can still print.
-      window.location.href = "/print-letter";
-    } else {
-      onClose();
+  function handlePrint() {
+    // The static A4 sheet is mounted directly under <body>, outside the modal
+    // and its fixed backdrop, so Chromium prints a clean A4 page.
+    window.requestAnimationFrame(() => window.print());
+  }
+
+  async function handleDownloadPdf() {
+    const sheet = pdfSheetRef.current;
+    if (!sheet || isDownloading) return;
+
+    setIsDownloading(true);
+    try {
+      const dataUrl = await toPng(sheet, {
+        backgroundColor: "#ffffff",
+        pixelRatio: 2,
+        cacheBust: true,
+        width: 794,
+        height: 1123,
+      });
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+        compress: true,
+      });
+      pdf.addImage(dataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
+      pdf.save("bid-document-letter.pdf");
+    } finally {
+      setIsDownloading(false);
     }
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent
-        data-letter-dialog
-        className="flex max-h-[94vh] max-w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+    <>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) {
+            onClose();
+          }
+        }}
       >
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div>
-            <DialogTitle>Print For letter</DialogTitle>
-            <DialogDescription className="mt-1">
-              {batches.length} {batches.length === 1 ? "batch" : "batches"} ·
-              Total revenue {formatBirr(totalRevenue)} ብር. Edit any blank field
-              directly in the A4 preview or use the quick fields below.
-            </DialogDescription>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              className="h-9 gap-2"
-              onClick={openPrintPage}
-            >
-              <Printer aria-hidden="true" className="size-4" />
-              Print A4
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Close letter preview"
-              onClick={onClose}
-            >
-              <X aria-hidden="true" className="size-4" />
-            </Button>
-          </div>
-        </div>
-
-        <div className="letter-modal-body overflow-y-auto bg-secondary/60 p-4 sm:p-6">
-          <div className="mx-auto mb-5 grid max-w-3xl gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1.5">
-              <Label htmlFor={dateId}>ቀን / Date</Label>
-              <Input
-                id={dateId}
-                value={values.date}
-                onChange={(event) => setField("date", event.target.value)}
-              />
+        <DialogContent
+          data-letter-dialog
+          className="flex max-h-[94vh] max-w-[95vw] flex-col gap-0 overflow-hidden p-0 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-col sm:max-w-5xl"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
+            <div>
+              <DialogTitle>Print For letter</DialogTitle>
+              <DialogDescription className="mt-1">
+                {batches.length} {batches.length === 1 ? "batch" : "batches"} ·
+                Total revenue {formatBirr(totalRevenue)} ብር. Edit any blank field
+                directly in the A4 preview or use the quick fields below.
+              </DialogDescription>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={refNoId}>ቁጥር / Ref No.</Label>
-              <Input
-                id={refNoId}
-                value={values.refNo}
-                onChange={(event) => setField("refNo", event.target.value)}
-                placeholder="e.g. 012/2026"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={branchId}>Branch Name</Label>
-              <Input
-                id={branchId}
-                value={values.branchRecipient}
-                onChange={(event) => setBranch(event.target.value)}
-                placeholder="e.g. አዳማ"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={tenderNoId}>Tender No.</Label>
-              <Input
-                id={tenderNoId}
-                value={values.tenderNo}
-                onChange={(event) => setField("tenderNo", event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={documentNoId}>Bid document count / no.</Label>
-              <Input
-                id={documentNoId}
-                value={values.documentNo}
-                onChange={(event) => setField("documentNo", event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={totalAmountId}>Total sale (ብር)</Label>
-              <Input
-                id={totalAmountId}
-                value={values.totalAmount}
-                onChange={(event) => setField("totalAmount", event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor={totalWordsId}>Total in words</Label>
-              <Input
-                id={totalWordsId}
-                value={values.totalWords}
-                onChange={(event) => setField("totalWords", event.target.value)}
-                placeholder="e.g. ሁለት ሺህ ብር"
-              />
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 gap-2"
+                disabled={isDownloading}
+                onClick={handleDownloadPdf}
+              >
+                {isDownloading ? (
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="size-4 animate-spin"
+                  />
+                ) : (
+                  <Download aria-hidden="true" className="size-4" />
+                )}
+                Download PDF
+              </Button>
+              <Button type="button" className="h-9 gap-2" onClick={handlePrint}>
+                <Printer aria-hidden="true" className="size-4" />
+                Print in A4
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close letter preview"
+                onClick={onClose}
+              >
+                <X aria-hidden="true" className="size-4" />
+              </Button>
             </div>
           </div>
 
-          <div className="flex justify-center overflow-x-auto pb-2">
-            <LetterSheet
-              values={values}
-              onChange={setField}
-              onChangeLine={setLine}
-            />
+          <div className="letter-modal-body min-h-0 flex-1 overflow-y-auto bg-secondary/60 p-4 sm:p-6">
+            <div className="mx-auto mb-5 grid max-w-3xl gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5">
+                <Label htmlFor={dateId}>ቀን / Date</Label>
+                <Input
+                  id={dateId}
+                  value={values.date}
+                  onChange={(event) => setField("date", event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={refNoId}>ቁጥር / Ref No.</Label>
+                <Input
+                  id={refNoId}
+                  value={values.refNo}
+                  onChange={(event) => setField("refNo", event.target.value)}
+                  placeholder="e.g. 012/2026"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={branchId}>Branch Name</Label>
+                <Input
+                  id={branchId}
+                  value={values.branchRecipient}
+                  onChange={(event) => setBranch(event.target.value)}
+                  placeholder="e.g. አዳማ"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={tenderNoId}>Tender No.</Label>
+                <Input
+                  id={tenderNoId}
+                  value={values.tenderNo}
+                  onChange={(event) => setField("tenderNo", event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={documentNoId}>Bid document count / no.</Label>
+                <Input
+                  id={documentNoId}
+                  value={values.documentNo}
+                  onChange={(event) => setField("documentNo", event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={totalAmountId}>Total sale (ብር)</Label>
+                <Input
+                  id={totalAmountId}
+                  value={values.totalAmount}
+                  onChange={(event) => setField("totalAmount", event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor={totalWordsId}>Total in words</Label>
+                <Input
+                  id={totalWordsId}
+                  value={values.totalWords}
+                  onChange={(event) => setField("totalWords", event.target.value)}
+                  placeholder="e.g. ሁለት ሺህ ብር"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-center pb-2">
+              <LetterSheet
+                values={values}
+                onChange={setField}
+                onChangeLine={setLine}
+              />
+            </div>
           </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+
+      {/* Static A4 sheet mounted on <body>: used for printing and PDF export
+          without opening another tab or printing the dialog chrome. */}
+      {typeof document !== "undefined"
+        ? createPortal(
+            <div
+              id={PRINT_ROOT_ID}
+              className="letter-print-portal"
+              aria-hidden="true"
+            >
+              <LetterSheet values={values} sheetRef={pdfSheetRef} />
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }

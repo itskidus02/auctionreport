@@ -17,11 +17,7 @@ export default function Header() {
 
   // The sign-in page is intentionally chrome-free, and the dashboard has its
   // own full-height sidebar layout with no top header.
-  if (
-    pathname === "/login" ||
-    pathname.startsWith("/dashboard") ||
-    pathname === "/print-letter"
-  ) {
+  if (pathname === "/login" || pathname.startsWith("/dashboard")) {
     return null;
   }
 
