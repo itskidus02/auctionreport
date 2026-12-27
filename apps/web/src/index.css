@@ -14,9 +14,10 @@
   overflow: hidden;
   background: #ffffff;
   color: #000000;
-  font-family: "Nyala", "Abyssinica SIL", "Noto Sans Ethiopic", var(--font-sans),
-    sans-serif;
-  font-size: 11pt;
+  font-family: "Power Geez Unicode1", "Power Geez Unicode",
+    "Power Geez Unicode2", "Power Geez Unicode3", "Nyala", "Abyssinica SIL",
+    "Noto Sans Ethiopic", sans-serif;
+  font-size: 12pt;
   line-height: 1.6;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.16);
   -webkit-print-color-adjust: exact;
@@ -24,7 +25,7 @@
 }
 
 .letter-print-sheet.letter-compact {
-  font-size: 9.5pt;
+  font-size: 10.5pt;
   line-height: 1.42;
 }
 
