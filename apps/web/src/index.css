@@ -96,22 +96,33 @@
   margin-top: 0;
 }
 
+/* Stamp sits in the middle-right directly after the content ends, beside the
+   signature text, so it never drops onto the letterhead's bottom artwork. */
 .letter-signature {
   position: relative;
-  margin-top: 10mm;
+  margin-top: 4mm;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 6mm;
   text-align: right;
+}
+
+.letter-signature-text {
+  flex: none;
 }
 
 .letter-signature-name {
   font-weight: 700;
-  margin-top: 10mm;
+  margin-top: 6mm;
 }
 
 .letter-stamp {
   display: block;
+  flex: none;
   width: 52mm;
   height: auto;
-  margin: 8mm 22mm 0 auto;
+  margin: 0;
   opacity: 0.95;
   pointer-events: none;
 }

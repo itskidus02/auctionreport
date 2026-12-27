@@ -399,14 +399,16 @@ export function LetterSheet({
         </p>
 
         <div className="letter-signature">
-          <p>{segment("greeting")}</p>
-          <p className="letter-signature-name">{segment("signerName")}</p>
-          <p>{segment("signerTitle")}</p>
           <img
             src="/stammp.png"
             alt="Stamp"
             className="letter-stamp"
           />
+          <div className="letter-signature-text">
+            <p>{segment("greeting")}</p>
+            <p className="letter-signature-name">{segment("signerName")}</p>
+            <p>{segment("signerTitle")}</p>
+          </div>
         </div>
       </div>
     </article>
