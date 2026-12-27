@@ -1,6 +1,12 @@
 "use client";
 
 import type { BidDocumentBatchListItem } from "@auctionreport/api/bid-document-batches";
+import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
+import {
+  DEFAULT_LETTER_TEMPLATE,
+  LETTER_TEMPLATE_FIELDS,
+  type LetterTemplate,
+} from "@auctionreport/api/letter-template";
 import { Button } from "@auctionreport/ui/components/button";
 import {
   Dialog,
@@ -10,11 +16,24 @@ import {
 } from "@auctionreport/ui/components/dialog";
 import { Input } from "@auctionreport/ui/components/input";
 import { Label } from "@auctionreport/ui/components/label";
-import { Download, LoaderCircle, Printer, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Textarea } from "@auctionreport/ui/components/textarea";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Download,
+  LoaderCircle,
+  Pencil,
+  Printer,
+  RotateCcw,
+  Save,
+  X,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "sonner";
 import { toPng } from "html-to-image";
 import { jsPDF } from "jspdf";
+
+import { useTRPC } from "@/utils/trpc";
 
 const PRINT_ROOT_ID = "letter-print-root";
 
@@ -47,17 +66,36 @@ export function formatBirr(value: number) {
 
 export function buildInitialValues(
   batches: BidDocumentBatchListItem[],
+  owners: ProductOwnerListItem[] = [],
 ): LetterValues {
   const totalRevenue = batches.reduce((sum, batch) => sum + batch.revenue, 0);
+  const ownerById = new Map(owners.map((owner) => [owner.id, owner]));
+
+  // Branch name comes from the residing product owner's Amharic name
+  // (falling back to the English name when no Amharic name is set).
+  const branchName = [
+    ...new Set(
+      batches
+        .map((batch) => {
+          const owner = batch.productOwnerId
+            ? ownerById.get(batch.productOwnerId)
+            : undefined;
+          return owner?.amharicName?.trim() || owner?.name?.trim() || "";
+        })
+        .filter(Boolean),
+    ),
+  ].join("፣");
+
+  const tenderNo = batches.map((batch) => batch.name.trim()).join("፣");
 
   return {
     date: new Intl.DateTimeFormat("am-ET", { dateStyle: "medium" }).format(
       new Date(),
     ),
     refNo: "",
-    branchRecipient: "",
-    branchBody: "",
-    tenderNo: "",
+    branchRecipient: branchName,
+    branchBody: branchName,
+    tenderNo,
     documentNo: String(batches.length),
     totalAmount: formatBirr(totalRevenue),
     totalWords: "",
@@ -98,21 +136,34 @@ function Blank({
     return before || after ? " " : null;
   }
 
-  // Bold blanks size tightly to their content; underlined blanks keep a line.
-  const width = underlined
-    ? Math.max(value.length + 2, minChars)
-    : Math.max(value.length + 1, 2);
-  const style = { width: `${width}ch` };
+  // Underlined blanks keep a minimum line; bold blanks wrap naturally so long
+  // Amharic values never push past the letter's right margin.
+  const style = underlined
+    ? { minWidth: `${Math.max(value.length + 2, minChars)}ch` }
+    : undefined;
 
   const control = editable ? (
-    <input
-      type="text"
-      value={value}
-      onChange={(event) => onChange?.(event.target.value)}
-      aria-label={label}
-      className={`letter-field ${underlined ? "letter-field-underlined" : "letter-field-bold"}`}
-      style={style}
-    />
+    underlined ? (
+      <input
+        type="text"
+        value={value}
+        size={Math.max(value.length + 1, 2)}
+        onChange={(event) => onChange?.(event.target.value)}
+        aria-label={label}
+        className="letter-field letter-field-underlined"
+        style={style}
+      />
+    ) : (
+      <textarea
+        value={value}
+        rows={1}
+        onChange={(event) =>
+          onChange?.(event.target.value.replace(/\r?\n/g, " "))
+        }
+        aria-label={label}
+        className="letter-field letter-field-bold"
+      />
+    )
   ) : (
     <span
       className={`letter-value ${underlined ? "letter-value-underlined" : "letter-value-bold"}`}
@@ -131,22 +182,90 @@ function Blank({
   );
 }
 
+/**
+ * A wording segment from the editable letter format. In the preview it is
+ * contentEditable (updating the shared template state); print/PDF sheets get a
+ * plain span so no editor styling leaks into the output.
+ */
+function Segment({
+  value,
+  field,
+  onChange,
+}: {
+  value: string;
+  field: keyof LetterTemplate;
+  onChange?: (field: keyof LetterTemplate, value: string) => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const editable = Boolean(onChange);
+
+  useEffect(() => {
+    const element = ref.current;
+    // Never overwrite the node while the user is typing in it (keeps caret).
+    if (
+      element &&
+      document.activeElement !== element &&
+      element.textContent !== value
+    ) {
+      element.textContent = value;
+    }
+  }, [value]);
+
+  if (!editable) {
+    return <span data-letter-segment={field}>{value}</span>;
+  }
+
+  return (
+    <span
+      ref={ref}
+      role="textbox"
+      aria-label={LETTER_TEMPLATE_FIELDS.find((entry) => entry.key === field)?.label}
+      data-letter-segment={field}
+      contentEditable
+      suppressContentEditableWarning
+      spellCheck={false}
+      title="Click to edit this wording"
+      className="letter-editable-segment"
+      onInput={(event) => onChange?.(field, event.currentTarget.textContent ?? "")}
+      onPaste={(event) => {
+        event.preventDefault();
+        const text = event.clipboardData.getData("text/plain");
+        document.execCommand("insertText", false, text);
+      }}
+    />
+  );
+}
+
 /** Shared A4 letter sheet used in the editable preview, print output and PDF. */
 export function LetterSheet({
   values,
+  template = DEFAULT_LETTER_TEMPLATE,
   onChange,
   onChangeLine,
+  onTemplateChange,
   sheetRef,
 }: {
   values: LetterValues;
+  template?: LetterTemplate;
   onChange?: <K extends keyof LetterValues>(key: K, value: LetterValues[K]) => void;
   onChangeLine?: (id: string, key: "name" | "amount", value: string) => void;
+  onTemplateChange?: (field: keyof LetterTemplate, value: string) => void;
   sheetRef?: React.Ref<HTMLElement>;
 }) {
   const isCompact = values.lines.length > 8;
 
   function field(key: keyof LetterValues) {
     return (value: string) => onChange?.(key, value as LetterValues[typeof key]);
+  }
+
+  function segment(key: keyof LetterTemplate) {
+    return (
+      <Segment
+        field={key}
+        value={template[key]}
+        onChange={onTemplateChange}
+      />
+    );
   }
 
   return (
@@ -166,7 +285,7 @@ export function LetterSheet({
       <div className="letter-content">
         <div className="letter-date-ref">
           <div>
-            <strong>ቀን፡</strong>
+            <strong>{segment("dateLabel")}</strong>
             <Blank
               label="ቀን / Date"
               value={values.date}
@@ -176,7 +295,7 @@ export function LetterSheet({
             />
           </div>
           <div>
-            <strong>ቁጥር፡</strong>
+            <strong>{segment("refNoLabel")}</strong>
             <Blank
               label="ቁጥር / Ref No."
               value={values.refNo}
@@ -188,48 +307,49 @@ export function LetterSheet({
         </div>
 
         <p className="letter-recipient">
-          <strong>ለ ጉሙሩክ ኮሚሽን</strong>
+          <strong>{segment("recipientPrefix")}</strong>
           <Blank
             label="Branch Name (recipient)"
             value={values.branchRecipient}
             onChange={onChange ? field("branchRecipient") : undefined}
           />
-          <strong>ቅርንጫፍ ጽ/ቤት</strong>
+          <strong>{segment("recipientSuffix")}</strong>
         </p>
 
         <p className="letter-subject">
           <u>
-            <strong>ጉዳዩ፦ የጨረታ ሰነድ ሽያጭን ይመለከታል</strong>
+            <strong>{segment("subject")}</strong>
           </u>
         </p>
 
         <p className="letter-paragraph">
-          በርዕሱ ለመግለፅ እንደተሞከረው
+          {segment("bodyIntro")}
           <Blank
             label="Branch Name (body)"
             value={values.branchBody}
             onChange={onChange ? field("branchBody") : undefined}
           />
-          ቅርንጫፍ ጽ/ቤት የጨረታ ቁጥር
+          {segment("bodyBranchSuffix")}{" "}
           <Blank
             label="Tender No."
             value={values.tenderNo}
             onChange={onChange ? field("tenderNo") : undefined}
             after=""
           />
-          ፣
+          {segment("bodyAfterTender")}{" "}
           <Blank
             label="Bid document count / no."
             value={values.documentNo}
             onChange={onChange ? field("documentNo") : undefined}
+            before=""
           />
-          የጨረታ ሰነድ በኦክሽን ኢትዮጵያ ፕላትፎርም ላይ የተሸጠ ሲሆን የጨረታ ቁጥር፦
+          {segment("bodyAfterDocumentCount")}
         </p>
 
         <ul className="letter-lines">
           {values.lines.map((line) => (
             <li key={line.id} className="letter-line">
-              <span className="letter-bullet">•</span>
+              <span className="letter-bullet">•</span>{" "}
               <Blank
                 label={`Batch name: ${line.name}`}
                 value={line.name}
@@ -240,8 +360,8 @@ export function LetterSheet({
                 }
                 before=""
                 after=""
-              />
-              <span> (</span>
+              />{" "}
+              {segment("lineOpen")}
               <Blank
                 label={`Revenue for ${line.name}`}
                 value={line.amount}
@@ -252,21 +372,21 @@ export function LetterSheet({
                 }
                 before=""
                 after=""
-              />
-              <span> ብር)</span>
+              />{" "}
+              {segment("lineClose")}
             </li>
           ))}
         </ul>
 
         <p className="letter-paragraph letter-total">
-          አጠቃላይ ሽያጭ ብር
+          {segment("totalPrefix")}
           <Blank
             label="Total sale amount"
             value={values.totalAmount}
             onChange={onChange ? field("totalAmount") : undefined}
             after=""
           />
-          (
+          {"("}
           <Blank
             label="Total sale in words"
             value={values.totalWords}
@@ -274,14 +394,14 @@ export function LetterSheet({
             before=""
             after=""
           />
-          ) በቅርንጫፍ ጽ/ቤቱ ስም ገቢ አድርገን የባንክ ስሊፕ ከዚህ ደብዳቤ ጋር
-          አባሪ አድርገን የላክን መሆኑን በአክብሮት እንገልፃለን።
+          {") "}
+          {segment("totalSuffix")}
         </p>
 
         <div className="letter-signature">
-          <p>ከሰላምታ ጋር</p>
-          <p className="letter-signature-name">ዮሴፍ አንኩ</p>
-          <p>ዋና ስራ አስኪያጅ</p>
+          <p>{segment("greeting")}</p>
+          <p className="letter-signature-name">{segment("signerName")}</p>
+          <p>{segment("signerTitle")}</p>
           <img
             src="/stammp.png"
             alt="Stamp"
@@ -295,14 +415,28 @@ export function LetterSheet({
 
 export function LetterPrintDialog({
   batches,
+  owners,
+  canSaveFormat = false,
   onClose,
 }: {
   batches: BidDocumentBatchListItem[];
+  owners: ProductOwnerListItem[];
+  canSaveFormat?: boolean;
   onClose: () => void;
 }) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const templateQuery = useQuery(trpc.letterTemplate.get.queryOptions());
+
   const [values, setValues] = useState<LetterValues>(() =>
-    buildInitialValues(batches),
+    buildInitialValues(batches, owners),
   );
+  const [template, setTemplate] = useState<LetterTemplate>(
+    DEFAULT_LETTER_TEMPLATE,
+  );
+  const [isTemplateHydrated, setIsTemplateHydrated] = useState(false);
+  const [isTemplateDirty, setIsTemplateDirty] = useState(false);
+  const [isFormatOpen, setIsFormatOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const pdfSheetRef = useRef<HTMLElement>(null);
   const dateId = useId();
@@ -312,6 +446,42 @@ export function LetterPrintDialog({
   const documentNoId = useId();
   const totalAmountId = useId();
   const totalWordsId = useId();
+
+  // Load the saved browser-editable format once; local edits stay intact.
+  useEffect(() => {
+    if (templateQuery.data && !isTemplateHydrated) {
+      setTemplate(templateQuery.data.template);
+      setIsTemplateHydrated(true);
+    }
+  }, [templateQuery.data, isTemplateHydrated]);
+
+  const saveTemplate = useMutation(
+    trpc.letterTemplate.save.mutationOptions({
+      onSuccess: (result) => {
+        setTemplate(result.template);
+        setIsTemplateDirty(false);
+        toast.success("Letter format saved");
+        void queryClient.invalidateQueries({
+          queryKey: trpc.letterTemplate.get.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const resetTemplate = useMutation(
+    trpc.letterTemplate.reset.mutationOptions({
+      onSuccess: (result) => {
+        setTemplate(result.template);
+        setIsTemplateDirty(false);
+        toast.success("Letter format reset to default");
+        void queryClient.invalidateQueries({
+          queryKey: trpc.letterTemplate.get.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
 
   const totalRevenue = batches.reduce((sum, batch) => sum + batch.revenue, 0);
 
@@ -337,6 +507,11 @@ export function LetterPrintDialog({
         line.id === id ? { ...line, [key]: value } : line,
       ),
     }));
+  }
+
+  function setTemplateField(key: keyof LetterTemplate, value: string) {
+    setTemplate((current) => ({ ...current, [key]: value }));
+    setIsTemplateDirty(true);
   }
 
   function handlePrint() {
@@ -390,11 +565,41 @@ export function LetterPrintDialog({
               <DialogTitle>Print For letter</DialogTitle>
               <DialogDescription className="mt-1">
                 {batches.length} {batches.length === 1 ? "batch" : "batches"} ·
-                Total revenue {formatBirr(totalRevenue)} ብር. Edit any blank field
-                directly in the A4 preview or use the quick fields below.
+                Total revenue {formatBirr(totalRevenue)} ብር. Click any wording or
+                blank in the A4 preview to edit it.
               </DialogDescription>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {canSaveFormat ? (
+                <Button
+                  type="button"
+                  variant={isFormatOpen ? "secondary" : "outline"}
+                  className="h-9 gap-2"
+                  onClick={() => setIsFormatOpen((open) => !open)}
+                >
+                  <Pencil aria-hidden="true" className="size-4" />
+                  Edit format
+                </Button>
+              ) : null}
+              {canSaveFormat ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 gap-2"
+                  disabled={!isTemplateDirty || saveTemplate.isPending}
+                  onClick={() => saveTemplate.mutate(template)}
+                >
+                  {saveTemplate.isPending ? (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className="size-4 animate-spin"
+                    />
+                  ) : (
+                    <Save aria-hidden="true" className="size-4" />
+                  )}
+                  Save format
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -429,6 +634,67 @@ export function LetterPrintDialog({
           </div>
 
           <div className="letter-modal-body min-h-0 flex-1 overflow-y-auto bg-secondary/60 p-4 sm:p-6">
+            {isFormatOpen ? (
+              <div className="mx-auto mb-5 max-w-5xl rounded-xl border border-border bg-card p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">Letter format</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Edit the wording used in this letter. Click Save format to
+                      use it for future letters.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      disabled={resetTemplate.isPending}
+                      onClick={() => resetTemplate.mutate()}
+                    >
+                      <RotateCcw aria-hidden="true" className="size-3.5" />
+                      Reset to default
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setIsFormatOpen(false)}
+                    >
+                      Done
+                    </Button>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {LETTER_TEMPLATE_FIELDS.map((entry) => (
+                    <div key={entry.key} className="space-y-1.5">
+                      <Label htmlFor={`letter-format-${entry.key}`}>
+                        {entry.label}
+                      </Label>
+                      {entry.multiline ? (
+                        <Textarea
+                          id={`letter-format-${entry.key}`}
+                          value={template[entry.key]}
+                          onChange={(event) =>
+                            setTemplateField(entry.key, event.target.value)
+                          }
+                          className="min-h-16"
+                        />
+                      ) : (
+                        <Input
+                          id={`letter-format-${entry.key}`}
+                          value={template[entry.key]}
+                          onChange={(event) =>
+                            setTemplateField(entry.key, event.target.value)
+                          }
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             <div className="mx-auto mb-5 grid max-w-3xl gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor={dateId}>ቀን / Date</Label>
@@ -494,8 +760,10 @@ export function LetterPrintDialog({
             <div className="flex justify-center pb-2">
               <LetterSheet
                 values={values}
+                template={template}
                 onChange={setField}
                 onChangeLine={setLine}
+                onTemplateChange={setTemplateField}
               />
             </div>
           </div>
@@ -511,7 +779,7 @@ export function LetterPrintDialog({
               className="letter-print-portal"
               aria-hidden="true"
             >
-              <LetterSheet values={values} sheetRef={pdfSheetRef} />
+              <LetterSheet values={values} template={template} sheetRef={pdfSheetRef} />
             </div>,
             document.body,
           )

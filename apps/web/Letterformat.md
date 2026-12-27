@@ -1,3 +1,7 @@
+> Default reference only. The active letter wording is editable in the browser
+> (Manage Data → Bid document batches → Print For letter → Edit format) and saved
+> in MongoDB, so changes here are not required to update the letter.
+
 <div align="right">
 
 **ቀን፡** \__________________\_\

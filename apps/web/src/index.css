@@ -42,6 +42,7 @@
   position: relative;
   z-index: 1;
   padding: 33mm 18mm 0;
+  text-align: left;
 }
 
 .letter-date-ref {
@@ -58,35 +59,40 @@
 
 .letter-subject {
   text-align: center;
-  margin-bottom: 6mm;
+  margin-bottom: 5mm;
 }
 
+/* Body, batch list and total paragraph are flush left with the letter content
+   margin, while long Amharic values still wrap inside the right margin. */
 .letter-paragraph {
-  margin-bottom: 5mm;
-  text-align: start;
+  margin-bottom: 3mm;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .letter-lines {
-  margin: 0 0 5mm 0;
-  padding-left: 6mm;
+  margin: 0 0 3mm 0;
+  padding: 0;
   list-style: none;
+  text-align: left;
 }
 
 .letter-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5mm;
-  margin-bottom: 2.5mm;
+  margin-bottom: 1.5mm;
+  overflow-wrap: anywhere;
+}
+
+.letter-line:last-child {
+  margin-bottom: 0;
 }
 
 .letter-bullet {
-  width: 5mm;
-  flex: none;
+  display: inline-block;
+  width: 4mm;
 }
 
 .letter-total {
-  margin-top: 3mm;
+  margin-top: 0;
 }
 
 .letter-signature {
@@ -112,6 +118,8 @@
 /* Editable preview fields: only Date and Ref No. are underlined, all others bold. */
 .letter-field {
   display: inline-block;
+  field-sizing: content;
+  max-width: 100%;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -119,9 +127,16 @@
   font: inherit;
   line-height: 1.3;
   padding: 0 1px;
-  text-align: center;
+  text-align: left;
   outline: none;
   box-sizing: content-box;
+}
+
+textarea.letter-field {
+  box-sizing: border-box;
+  resize: none;
+  overflow: hidden;
+  vertical-align: bottom;
 }
 
 .letter-field-bold {
@@ -134,6 +149,22 @@
 
 .letter-field:focus {
   background: rgba(0, 82, 242, 0.08);
+}
+
+/* Editable letter format wording in the preview only. */
+.letter-editable-segment {
+  border-radius: 2px;
+  outline: 1px dashed transparent;
+  white-space: pre-wrap;
+}
+
+.letter-editable-segment:hover {
+  outline-color: rgba(0, 82, 242, 0.35);
+}
+
+.letter-editable-segment:focus {
+  background: rgba(0, 82, 242, 0.08);
+  outline: 1px dashed rgba(0, 82, 242, 0.7);
 }
 
 /* Static off-screen A4 sheet used for printing and PDF export in the same tab. */
@@ -149,12 +180,12 @@
 
 /* Static print values rendered on the A4 print/PDF sheet. */
 .letter-value {
-  display: inline-block;
   line-height: 1.3;
   padding: 0 1px;
-  text-align: center;
+  text-align: left;
   box-sizing: content-box;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .letter-value-bold {
@@ -162,6 +193,7 @@
 }
 
 .letter-value-underlined {
+  display: inline-block;
   border-bottom: 1px solid #000000;
 }
 

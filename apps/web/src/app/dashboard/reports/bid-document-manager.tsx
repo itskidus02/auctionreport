@@ -1313,6 +1313,8 @@ export function BidDocumentManager({
       {isLetterOpen ? (
         <LetterPrintDialog
           batches={batches.filter((batch) => selectedIds.has(batch.id))}
+          owners={owners}
+          canSaveFormat={canUpdate}
           onClose={() => setIsLetterOpen(false)}
         />
       ) : null}

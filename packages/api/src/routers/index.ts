@@ -1,6 +1,7 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
 import { batchesRouter } from "./batches";
 import { bidDocumentBatchesRouter } from "./bid-document-batches";
+import { letterTemplateRouter } from "./letter-template";
 import { notificationsRouter } from "./notifications";
 import { productOwnersRouter } from "./product-owners";
 import { projectManagersRouter } from "./project-managers";
@@ -22,6 +23,7 @@ export const appRouter = router({
   projectManagers: projectManagersRouter,
   batches: batchesRouter,
   bidDocumentBatches: bidDocumentBatchesRouter,
+  letterTemplate: letterTemplateRouter,
   tickets: ticketsRouter,
   notifications: notificationsRouter,
 });
