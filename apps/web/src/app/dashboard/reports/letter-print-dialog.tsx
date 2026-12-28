@@ -72,6 +72,27 @@ export function formatBirr(value: number) {
       });
 }
 
+// Fixed Amharic month abbreviations with Latin digits, independent of the
+// browser/OS ICU data (which can switch to Ethiopic numerals or longer names).
+const AMHARIC_MONTHS = [
+  "ጥር",
+  "ፈብር",
+  "ማር",
+  "አፕሪ",
+  "ሜይ",
+  "ሰኔ",
+  "ሐምሌ",
+  "ኦገስ",
+  "ሴፕት",
+  "ኦክቶ",
+  "ኖቬም",
+  "ዲሴም",
+] as const;
+
+export function formatLetterDate(date = new Date()) {
+  return `${date.getDate()} ${AMHARIC_MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+}
+
 export function buildInitialValues(
   batches: BidDocumentBatchListItem[],
   owners: ProductOwnerListItem[] = [],
@@ -97,9 +118,7 @@ export function buildInitialValues(
   const tenderNo = batches.map((batch) => batch.name.trim()).join("፣");
 
   return {
-    date: new Intl.DateTimeFormat("am-ET", { dateStyle: "medium" }).format(
-      new Date(),
-    ),
+    date: formatLetterDate(),
     refNo: "",
     branchRecipient: branchName,
     branchBody: branchName,
@@ -121,8 +140,8 @@ type BlankProps = {
   onChange?: (value: string) => void;
   /** Only date and ref no. are underlined; all other fields are bold. */
   underlined?: boolean;
-  /** Width of an empty underlined blank. Bold blanks always fit their text. */
-  minChars?: number;
+  /** Physical minimum underline length in mm, independent of font metrics. */
+  minWidthMm?: number;
   before?: string;
   after?: string;
 };
@@ -132,46 +151,54 @@ function Blank({
   label,
   onChange,
   underlined = false,
-  minChars = 12,
+  minWidthMm = 32,
   before = " ",
   after = " ",
 }: BlankProps) {
   const editable = Boolean(onChange);
   const isEmpty = value.trim().length === 0;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Fallback for browsers without `field-sizing: content`: measure the actual
+  // rendered text so underlined blanks never rely on an input's `size` or `ch`.
+  useEffect(() => {
+    const element = textareaRef.current;
+    if (
+      !element ||
+      (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content"))
+    ) {
+      return;
+    }
+    if (underlined) {
+      element.style.width = "0px";
+      element.style.width = `${element.scrollWidth + 2}px`;
+    } else {
+      element.style.height = "0px";
+      element.style.height = `${element.scrollHeight}px`;
+    }
+  }, [value, editable, underlined]);
 
   // Empty non-underlined blanks collapse to a single space in print output.
   if (!editable && isEmpty && !underlined) {
     return before || after ? " " : null;
   }
 
-  // Underlined blanks keep a minimum line; bold blanks wrap naturally so long
-  // Amharic values never push past the letter's right margin.
-  const style = underlined
-    ? { minWidth: `${Math.max(value.length + 2, minChars)}ch` }
-    : undefined;
+  const style = underlined ? { minWidth: `${minWidthMm}mm` } : undefined;
 
   const control = editable ? (
-    underlined ? (
-      <input
-        type="text"
-        value={value}
-        size={Math.max(value.length + 1, 2)}
-        onChange={(event) => onChange?.(event.target.value)}
-        aria-label={label}
-        className="letter-field letter-field-underlined"
-        style={style}
-      />
-    ) : (
-      <textarea
-        value={value}
-        rows={1}
-        onChange={(event) =>
-          onChange?.(event.target.value.replace(/\r?\n/g, " "))
-        }
-        aria-label={label}
-        className="letter-field letter-field-bold"
-      />
-    )
+    <textarea
+      ref={textareaRef}
+      value={value}
+      rows={1}
+      onChange={(event) =>
+        onChange?.(underlined
+          ? event.target.value.replace(/\r?\n/g, " ")
+          : event.target.value)
+      }
+      aria-label={label}
+      className={`letter-field ${underlined ? "letter-field-underlined" : "letter-field-bold"}`}
+      style={style}
+    />
   ) : (
     <span
       className={`letter-value ${underlined ? "letter-value-underlined" : "letter-value-bold"}`}
@@ -302,6 +329,7 @@ export function LetterSheet({
               onChange={onChange ? field("date") : undefined}
               after=""
               underlined
+              minWidthMm={36}
             />
           </div>
           <div>
@@ -312,6 +340,7 @@ export function LetterSheet({
               onChange={onChange ? field("refNo") : undefined}
               after=""
               underlined
+              minWidthMm={30}
             />
           </div>
         </div>

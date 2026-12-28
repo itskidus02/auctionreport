@@ -1,5 +1,15 @@
 @import "@auctionreport/ui/globals.css";
 
+/* Bundled so every computer (and every PDF/JPG export) renders the letter with
+   the exact same Power Geez Unicode glyph metrics. */
+@font-face {
+  font-family: "Power Geez Unicode";
+  src: url("/fonts/PowerGeezUnicode.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
 @page {
   size: A4 portrait;
   margin: 0;
@@ -14,7 +24,7 @@
   overflow: hidden;
   background: #ffffff;
   color: #000000;
-  font-family: "Power Geez Unicode1", "Power Geez Unicode",
+  font-family: "Power Geez Unicode", "Power Geez Unicode1",
     "Power Geez Unicode2", "Power Geez Unicode3", "Nyala", "Abyssinica SIL",
     "Noto Sans Ethiopic", sans-serif;
   font-size: 12pt;
@@ -155,7 +165,11 @@ textarea.letter-field {
   font-weight: 700;
 }
 
-.letter-field-underlined {
+/* Underlined blanks use a physical minimum length (set inline in mm) so their
+   width never depends on the active font's "0" glyph or average char width. */
+textarea.letter-field-underlined {
+  white-space: nowrap;
+  overflow: hidden;
   border-bottom: 1px solid #000000;
 }
 
@@ -206,6 +220,7 @@ textarea.letter-field {
 
 .letter-value-underlined {
   display: inline-block;
+  white-space: nowrap;
   border-bottom: 1px solid #000000;
 }
 
