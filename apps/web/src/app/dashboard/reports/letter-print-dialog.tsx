@@ -14,11 +14,19 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@auctionreport/ui/components/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@auctionreport/ui/components/dropdown-menu";
 import { Input } from "@auctionreport/ui/components/input";
 import { Label } from "@auctionreport/ui/components/label";
+import { Switch } from "@auctionreport/ui/components/switch";
 import { Textarea } from "@auctionreport/ui/components/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronDown,
   Download,
   LoaderCircle,
   Pencil,
@@ -30,7 +38,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { toPng } from "html-to-image";
+import { toJpeg, toPng } from "html-to-image";
 import { jsPDF } from "jspdf";
 
 import { useTRPC } from "@/utils/trpc";
@@ -243,6 +251,7 @@ export function LetterSheet({
   onChange,
   onChangeLine,
   onTemplateChange,
+  showStamp = true,
   sheetRef,
 }: {
   values: LetterValues;
@@ -250,6 +259,7 @@ export function LetterSheet({
   onChange?: <K extends keyof LetterValues>(key: K, value: LetterValues[K]) => void;
   onChangeLine?: (id: string, key: "name" | "amount", value: string) => void;
   onTemplateChange?: (field: keyof LetterTemplate, value: string) => void;
+  showStamp?: boolean;
   sheetRef?: React.Ref<HTMLElement>;
 }) {
   const isCompact = values.lines.length > 8;
@@ -399,11 +409,13 @@ export function LetterSheet({
         </p>
 
         <div className="letter-signature">
-          <img
-            src="/stammp.png"
-            alt="Stamp"
-            className="letter-stamp"
-          />
+          {showStamp ? (
+            <img
+              src="/stammp.png"
+              alt="Stamp"
+              className="letter-stamp"
+            />
+          ) : null}
           <div className="letter-signature-text">
             <p>{segment("greeting")}</p>
             <p className="letter-signature-name">{segment("signerName")}</p>
@@ -440,6 +452,7 @@ export function LetterPrintDialog({
   const [isTemplateDirty, setIsTemplateDirty] = useState(false);
   const [isFormatOpen, setIsFormatOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [showStamp, setShowStamp] = useState(true);
   const pdfSheetRef = useRef<HTMLElement>(null);
   const dateId = useId();
   const refNoId = useId();
@@ -448,6 +461,7 @@ export function LetterPrintDialog({
   const documentNoId = useId();
   const totalAmountId = useId();
   const totalWordsId = useId();
+  const stampToggleId = useId();
 
   // Load the saved browser-editable format once; local edits stay intact.
   useEffect(() => {
@@ -522,27 +536,47 @@ export function LetterPrintDialog({
     window.requestAnimationFrame(() => window.print());
   }
 
-  async function handleDownloadPdf() {
+  async function handleDownload(format: "pdf" | "jpg" | "png") {
     const sheet = pdfSheetRef.current;
     if (!sheet || isDownloading) return;
 
     setIsDownloading(true);
     try {
-      const dataUrl = await toPng(sheet, {
+      const options = {
         backgroundColor: "#ffffff",
         pixelRatio: 2,
         cacheBust: true,
         width: 794,
         height: 1123,
-      });
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-        compress: true,
-      });
-      pdf.addImage(dataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
-      pdf.save("bid-document-letter.pdf");
+      };
+      const dataUrl =
+        format === "jpg"
+          ? await toJpeg(sheet, { ...options, quality: 0.95 })
+          : await toPng(sheet, options);
+
+      if (format === "pdf") {
+        const pdf = new jsPDF({
+          orientation: "portrait",
+          unit: "mm",
+          format: "a4",
+          compress: true,
+        });
+        pdf.addImage(dataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
+        pdf.save("bid-document-letter.pdf");
+      } else {
+        const link = document.createElement("a");
+        link.href = dataUrl;
+        link.download = `bid-document-letter.${format}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : `Could not export ${format.toUpperCase()}`,
+      );
     } finally {
       setIsDownloading(false);
     }
@@ -602,23 +636,43 @@ export function LetterPrintDialog({
                   Save format
                 </Button>
               ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 gap-2"
-                disabled={isDownloading}
-                onClick={handleDownloadPdf}
-              >
-                {isDownloading ? (
-                  <LoaderCircle
-                    aria-hidden="true"
-                    className="size-4 animate-spin"
-                  />
-                ) : (
-                  <Download aria-hidden="true" className="size-4" />
-                )}
-                Download PDF
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-9 gap-2"
+                      disabled={isDownloading}
+                    />
+                  }
+                >
+                  {isDownloading ? (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className="size-4 animate-spin"
+                    />
+                  ) : (
+                    <Download aria-hidden="true" className="size-4" />
+                  )}
+                  Print for image
+                  <ChevronDown aria-hidden="true" className="size-3.5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-40 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
+                >
+                  <DropdownMenuItem onClick={() => void handleDownload("pdf")}>
+                    PDF
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void handleDownload("jpg")}>
+                    JPG
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void handleDownload("png")}>
+                    PNG
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button type="button" className="h-9 gap-2" onClick={handlePrint}>
                 <Printer aria-hidden="true" className="size-4" />
                 Print in A4
@@ -759,6 +813,17 @@ export function LetterPrintDialog({
               </div>
             </div>
 
+            <div className="mx-auto mb-4 flex max-w-3xl items-center justify-end gap-2 rounded-xl border border-border bg-card px-4 py-2.5">
+              <Switch
+                id={stampToggleId}
+                checked={showStamp}
+                onCheckedChange={setShowStamp}
+              />
+              <Label htmlFor={stampToggleId} className="cursor-pointer text-body-xs">
+                Show stamp
+              </Label>
+            </div>
+
             <div className="flex justify-center pb-2">
               <LetterSheet
                 values={values}
@@ -766,6 +831,7 @@ export function LetterPrintDialog({
                 onChange={setField}
                 onChangeLine={setLine}
                 onTemplateChange={setTemplateField}
+                showStamp={showStamp}
               />
             </div>
           </div>
@@ -781,7 +847,12 @@ export function LetterPrintDialog({
               className="letter-print-portal"
               aria-hidden="true"
             >
-              <LetterSheet values={values} template={template} sheetRef={pdfSheetRef} />
+              <LetterSheet
+                values={values}
+                template={template}
+                showStamp={showStamp}
+                sheetRef={pdfSheetRef}
+              />
             </div>,
             document.body,
           )
