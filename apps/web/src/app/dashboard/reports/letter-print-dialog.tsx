@@ -8,6 +8,7 @@ import {
   type LetterTemplate,
 } from "@auctionreport/api/letter-template";
 import { Button } from "@auctionreport/ui/components/button";
+import { Checkbox } from "@auctionreport/ui/components/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -279,6 +280,7 @@ export function LetterSheet({
   onChangeLine,
   onTemplateChange,
   showStamp = true,
+  hideLetterhead = false,
   sheetRef,
 }: {
   values: LetterValues;
@@ -287,6 +289,7 @@ export function LetterSheet({
   onChangeLine?: (id: string, key: "name" | "amount", value: string) => void;
   onTemplateChange?: (field: keyof LetterTemplate, value: string) => void;
   showStamp?: boolean;
+  hideLetterhead?: boolean;
   sheetRef?: React.Ref<HTMLElement>;
 }) {
   const isCompact = values.lines.length > 8;
@@ -312,12 +315,14 @@ export function LetterSheet({
       lang="am"
     >
       {/* Full-page A4 letterhead artwork supplied in public/letterhead.png */}
-      <img
-        src="/letterhead.png"
-        alt=""
-        aria-hidden="true"
-        className="letter-headart"
-      />
+      {hideLetterhead ? null : (
+        <img
+          src="/letterhead.png"
+          alt=""
+          aria-hidden="true"
+          className="letter-headart"
+        />
+      )}
 
       <div className="letter-content">
         <div className="letter-date-ref">
@@ -482,7 +487,9 @@ export function LetterPrintDialog({
   const [isFormatOpen, setIsFormatOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [showStamp, setShowStamp] = useState(true);
+  const [printWithCopy, setPrintWithCopy] = useState(false);
   const pdfSheetRef = useRef<HTMLElement>(null);
+  const copySheetRef = useRef<HTMLElement>(null);
   const dateId = useId();
   const refNoId = useId();
   const branchId = useId();
@@ -491,6 +498,7 @@ export function LetterPrintDialog({
   const totalAmountId = useId();
   const totalWordsId = useId();
   const stampToggleId = useId();
+  const copyToggleId = useId();
 
   // Load the saved browser-editable format once; local edits stay intact.
   useEffect(() => {
@@ -591,6 +599,11 @@ export function LetterPrintDialog({
           compress: true,
         });
         pdf.addImage(dataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
+        if (printWithCopy && copySheetRef.current) {
+          const copyDataUrl = await toPng(copySheetRef.current, options);
+          pdf.addPage("a4", "portrait");
+          pdf.addImage(copyDataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
+        }
         pdf.save("bid-document-letter.pdf");
       } else {
         const link = document.createElement("a");
@@ -842,15 +855,27 @@ export function LetterPrintDialog({
               </div>
             </div>
 
-            <div className="mx-auto mb-4 flex max-w-3xl items-center justify-end gap-2 rounded-xl border border-border bg-card px-4 py-2.5">
-              <Switch
-                id={stampToggleId}
-                checked={showStamp}
-                onCheckedChange={setShowStamp}
-              />
-              <Label htmlFor={stampToggleId} className="cursor-pointer text-body-xs">
-                Show stamp
-              </Label>
+            <div className="mx-auto mb-4 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={copyToggleId}
+                  checked={printWithCopy}
+                  onCheckedChange={(checked) => setPrintWithCopy(checked === true)}
+                />
+                <Label htmlFor={copyToggleId} className="cursor-pointer text-body-xs">
+                  Print with copy
+                </Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id={stampToggleId}
+                  checked={showStamp}
+                  onCheckedChange={setShowStamp}
+                />
+                <Label htmlFor={stampToggleId} className="cursor-pointer text-body-xs">
+                  Show stamp
+                </Label>
+              </div>
             </div>
 
             <div className="flex justify-center pb-2">
@@ -882,6 +907,15 @@ export function LetterPrintDialog({
                 showStamp={showStamp}
                 sheetRef={pdfSheetRef}
               />
+              {printWithCopy ? (
+                <LetterSheet
+                  values={values}
+                  template={template}
+                  showStamp={showStamp}
+                  hideLetterhead
+                  sheetRef={copySheetRef}
+                />
+              ) : null}
             </div>,
             document.body,
           )
