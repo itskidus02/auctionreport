@@ -60,6 +60,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
+  BadgeCheck,
   Building2,
   Check,
   ChevronDown,
@@ -68,6 +69,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -79,6 +81,7 @@ import { useTRPC } from "@/utils/trpc";
 
 import { BidDocumentCsvDialog } from "./bid-document-csv-dialog";
 import { DeleteBatchesDialog } from "./delete-batches-dialog";
+import { DepositConfirmationDialog } from "./deposit-confirmation-dialog";
 import { LetterPrintDialog } from "./letter-print-dialog";
 
 const ALL_OWNERS = "all";
@@ -107,6 +110,28 @@ type BidDocumentTotals = {
   totalPurchase: number;
   revenue: number;
 };
+
+function DepositBadge() {
+  return (
+    <Badge
+      variant="outline"
+      className="inline-flex items-center gap-1 border-emerald-300 bg-emerald-100/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
+    >
+      <BadgeCheck aria-hidden="true" className="size-3" />
+      Deposited
+    </Badge>
+  );
+}
+
+function depositRowClass(depositConfirmed: boolean, isSelected = false) {
+  if (depositConfirmed) {
+    return isSelected
+      ? "bg-emerald-100/80 hover:bg-emerald-100"
+      : "bg-emerald-50/80 hover:bg-emerald-100/60";
+  }
+
+  return isSelected ? "bg-primary/[0.04] hover:bg-primary/[0.06]" : undefined;
+}
 
 function summarizeBatches(batches: BidDocumentBatchListItem[]): BidDocumentTotals {
   return batches.reduce<BidDocumentTotals>(
@@ -645,6 +670,11 @@ export function BidDocumentManager({
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  const [depositTarget, setDepositTarget] = useState<{
+    ids: string[];
+    confirmed: boolean;
+    batchName?: string;
+  } | null>(null);
   const [isLetterOpen, setIsLetterOpen] = useState(false);
   const [collapsedOwnerIds, setCollapsedOwnerIds] = useState<Set<string>>(new Set());
 
@@ -678,6 +708,7 @@ export function BidDocumentManager({
   const bidColumnCount = canManage ? 6 : 4;
   const openBatches = batches.filter((batch) => batch.status === "open");
   const closedBatches = batches.filter((batch) => batch.status === "closed");
+  const depositedCount = batches.filter((batch) => batch.depositConfirmed).length;
 
   function toggleOwnerGroup(ownerId: string) {
     setCollapsedOwnerIds((current) => {
@@ -721,8 +752,16 @@ export function BidDocumentManager({
   function renderBidRow(batch: BidDocumentBatchListItem) {
     if (!canManage) {
       return (
-        <TableRow key={batch.id}>
-          <TableCell className="font-medium">{batch.name}</TableCell>
+        <TableRow
+          key={batch.id}
+          className={depositRowClass(batch.depositConfirmed)}
+        >
+          <TableCell>
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{batch.name}</span>
+              {batch.depositConfirmed ? <DepositBadge /> : null}
+            </span>
+          </TableCell>
           <TableCell>
             <Badge variant={batch.status === "open" ? "success" : "destructive"}>
               {BATCH_STATUS_LABELS[batch.status]}
@@ -741,11 +780,7 @@ export function BidDocumentManager({
     return (
       <TableRow
         key={batch.id}
-        className={
-          selectedIds.has(batch.id)
-            ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
-            : undefined
-        }
+        className={depositRowClass(batch.depositConfirmed, selectedIds.has(batch.id))}
       >
         {canManage ? (
           <TableCell className="w-10">
@@ -758,7 +793,12 @@ export function BidDocumentManager({
             />
           </TableCell>
         ) : null}
-        <TableCell className="font-medium">{batch.name}</TableCell>
+        <TableCell>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{batch.name}</span>
+            {batch.depositConfirmed ? <DepositBadge /> : null}
+          </span>
+        </TableCell>
         <TableCell>
           <Badge variant={batch.status === "open" ? "success" : "destructive"}>
             {BATCH_STATUS_LABELS[batch.status]}
@@ -772,6 +812,41 @@ export function BidDocumentManager({
         </TableCell>
         <TableCell>
           <div className="flex items-center justify-end gap-1">
+            {canUpdate ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={
+                  batch.depositConfirmed
+                    ? `Revert deposit for ${batch.name}`
+                    : `Confirm deposit for ${batch.name}`
+                }
+                title={
+                  batch.depositConfirmed
+                    ? "Revert deposit confirmation"
+                    : "Confirm deposit"
+                }
+                className={
+                  batch.depositConfirmed
+                    ? "text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-800"
+                    : undefined
+                }
+                onClick={() =>
+                  setDepositTarget({
+                    ids: [batch.id],
+                    confirmed: !batch.depositConfirmed,
+                    batchName: batch.name,
+                  })
+                }
+              >
+                {batch.depositConfirmed ? (
+                  <RotateCcw aria-hidden="true" className="size-3.5" />
+                ) : (
+                  <BadgeCheck aria-hidden="true" className="size-3.5" />
+                )}
+              </Button>
+            ) : null}
             {canUpdate ? (
               <Button
                 type="button"
@@ -885,6 +960,24 @@ export function BidDocumentManager({
         );
         setSelectedIds(new Set());
         setIsBulkDeleteOpen(false);
+        void queryClient.invalidateQueries({
+          queryKey: trpc.bidDocumentBatches.list.pathKey(),
+        });
+      },
+      onError: (mutationError) => toast.error(mutationError.message),
+    }),
+  );
+
+  const setDeposit = useMutation(
+    trpc.bidDocumentBatches.setDepositConfirmed.mutationOptions({
+      onSuccess: (result) => {
+        toast.success(
+          result.confirmed
+            ? `Deposit confirmed for ${result.updated} ${result.updated === 1 ? "batch" : "batches"}`
+            : `Deposit confirmation reverted for ${result.updated} ${result.updated === 1 ? "batch" : "batches"}`,
+        );
+        setDepositTarget(null);
+        setSelectedIds(new Set());
         void queryClient.invalidateQueries({
           queryKey: trpc.bidDocumentBatches.list.pathKey(),
         });
@@ -1084,6 +1177,26 @@ export function BidDocumentManager({
               <span className="text-body-xs text-muted-foreground">
                 {selectedIds.size} selected
               </span>
+              {canUpdate ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1.5 border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
+                  disabled={selectedIds.size === 0 || setDeposit.isPending}
+                  onClick={() =>
+                    setDepositTarget({
+                      ids: [...selectedIds],
+                      confirmed: !batches
+                        .filter((batch) => selectedIds.has(batch.id))
+                        .every((batch) => batch.depositConfirmed),
+                    })
+                  }
+                >
+                  <BadgeCheck aria-hidden="true" className="size-3.5" />
+                  Deposit Confirmed
+                </Button>
+              ) : null}
               {canDelete ? (
                 <Button
                   type="button"
@@ -1112,6 +1225,14 @@ export function BidDocumentManager({
               Select batches to enable Print For letter.
             </p>
           ) : null}
+          <span className="inline-flex items-center gap-1.5 text-body-xxs text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className="size-2.5 rounded-sm bg-emerald-100 ring-1 ring-emerald-300"
+            />
+            Deposited
+            {depositedCount > 0 ? ` (${depositedCount})` : ""}
+          </span>
           <p className="text-body-xs text-muted-foreground">
             {listQuery.isPending
               ? "Loading batches..."
@@ -1191,7 +1312,7 @@ export function BidDocumentManager({
                   <TableHead className="text-right">Total purchase</TableHead>
                   <TableHead className="text-right">Revenue</TableHead>
                   {canManage ? (
-                    <TableHead className="w-28 text-right">Actions</TableHead>
+                    <TableHead className="w-32 text-right">Actions</TableHead>
                   ) : null}
                 </TableRow>
               </TableHeader>
@@ -1307,6 +1428,22 @@ export function BidDocumentManager({
           isDeleting={removeMany.isPending}
           onCancel={() => setIsBulkDeleteOpen(false)}
           onConfirm={() => removeMany.mutate({ ids: [...selectedIds] })}
+        />
+      ) : null}
+
+      {depositTarget ? (
+        <DepositConfirmationDialog
+          count={depositTarget.ids.length}
+          batchName={depositTarget.batchName}
+          confirmed={depositTarget.confirmed}
+          isSaving={setDeposit.isPending}
+          onCancel={() => setDepositTarget(null)}
+          onConfirm={() =>
+            setDeposit.mutate({
+              ids: depositTarget.ids,
+              confirmed: depositTarget.confirmed,
+            })
+          }
         />
       ) : null}
 

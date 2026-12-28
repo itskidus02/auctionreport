@@ -22,6 +22,7 @@ type BidDocumentBatchDocument = {
   name: string;
   totalPurchase: number;
   status: BatchStatus;
+  depositConfirmed?: boolean;
   productOwnerId?: ObjectId | null;
   createdBy: string;
   createdAt: Date;
@@ -101,6 +102,7 @@ export const bidDocumentBatchesRouter = router({
         totalPurchase: document.totalPurchase,
         revenue: bidDocumentRevenue(document.totalPurchase),
         status: document.status ?? "open",
+        depositConfirmed: document.depositConfirmed ?? false,
         productOwnerId: document.productOwnerId
           ? String(document.productOwnerId)
           : null,
@@ -231,5 +233,30 @@ export const bidDocumentBatchesRouter = router({
         .deleteMany({ _id: { $in: ids } });
 
       return { deleted: result.deletedCount };
+    }),
+
+  /** Mark selected batches as deposit confirmed, or revert them back to pending. */
+  setDepositConfirmed: permissionProcedure("update")
+    .input(
+      z.object({
+        ids: z.array(z.string().min(1)).min(1).max(200),
+        confirmed: z.boolean(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const ids = input.ids.map((id) => toObjectId(id, "Batch"));
+      const result = await ctx.db
+        .collection<BidDocumentBatchDocument>(BID_DOCUMENT_BATCHES_COLLECTION)
+        .updateMany(
+          { _id: { $in: ids } },
+          {
+            $set: {
+              depositConfirmed: input.confirmed,
+              updatedAt: new Date(),
+            },
+          },
+        );
+
+      return { updated: result.modifiedCount, confirmed: input.confirmed };
     }),
 });

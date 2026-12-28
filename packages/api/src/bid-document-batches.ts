@@ -25,6 +25,7 @@ export type BidDocumentBatchListItem = {
   totalPurchase: number;
   revenue: number;
   status: BatchStatus;
+  depositConfirmed: boolean;
   productOwnerId: string | null;
   createdAt: string;
 };
