@@ -3,7 +3,7 @@ import { getUserAccess } from "@auctionreport/api/permissions-server";
 import type { Metadata } from "next";
 
 import { requireServerSession } from "@/lib/session";
-import { db } from "@/services";
+import { getDb } from "@/services";
 
 import { AccessGate } from "./access-gate";
 import { DashboardShell } from "./dashboard-shell";
@@ -19,7 +19,7 @@ export default async function DashboardLayout({
 }) {
   // Authoritative server-side guard for every dashboard route.
   const session = await requireServerSession();
-  const access = await getUserAccess(db, session.user);
+  const access = await getUserAccess(await getDb(), session.user);
 
   // New accounts start with no permissions. They see only the contact message
   // until an admin grants access.
