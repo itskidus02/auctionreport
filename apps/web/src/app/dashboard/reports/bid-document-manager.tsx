@@ -70,8 +70,10 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Search,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -86,6 +88,15 @@ import { LetterPrintDialog } from "./letter-print-dialog";
 
 const ALL_OWNERS = "all";
 const ALL_STATUSES = "all";
+const ALL_DEPOSITS = "all";
+
+type DepositFilter = typeof ALL_DEPOSITS | "not_deposited" | "deposited";
+
+const DEPOSIT_FILTER_LABELS: Record<DepositFilter, string> = {
+  [ALL_DEPOSITS]: "All deposits",
+  not_deposited: "Not deposited",
+  deposited: "Deposited",
+};
 
 const amountFormatter = new Intl.NumberFormat(undefined, {
   minimumFractionDigits: 2,
@@ -661,6 +672,8 @@ export function BidDocumentManager({
   const queryClient = useQueryClient();
   const [ownerFilter, setOwnerFilter] = useState<string>(ALL_OWNERS);
   const [statusFilter, setStatusFilter] = useState<string>(ALL_STATUSES);
+  const [depositFilter, setDepositFilter] = useState<DepositFilter>(ALL_DEPOSITS);
+  const [searchQuery, setSearchQuery] = useState("");
   const [formDialog, setFormDialog] = useState<
     { mode: "create" } | { mode: "edit"; batch: BidDocumentBatchListItem } | null
   >(null);
@@ -680,15 +693,21 @@ export function BidDocumentManager({
 
   const ownerFilterId = useId();
   const statusFilterId = useId();
+  const searchFilterId = useId();
 
   const listInput =
-    ownerFilter === ALL_OWNERS && statusFilter === ALL_STATUSES
+    ownerFilter === ALL_OWNERS &&
+    statusFilter === ALL_STATUSES &&
+    depositFilter === ALL_DEPOSITS
       ? undefined
       : {
           ...(ownerFilter === ALL_OWNERS ? {} : { productOwnerId: ownerFilter }),
           ...(statusFilter === ALL_STATUSES
             ? {}
             : { status: statusFilter as BatchStatus }),
+          ...(depositFilter === ALL_DEPOSITS
+            ? {}
+            : { depositConfirmed: depositFilter === "deposited" }),
         };
 
   const listQuery = useQuery({
@@ -704,11 +723,23 @@ export function BidDocumentManager({
   const batches = listQuery.data ?? [];
   const owners = ownersQuery.data ?? [];
   const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
-  const maxRevenue = Math.max(...batches.map((batch) => batch.revenue), 0);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const visibleBatches = normalizedSearch
+    ? batches.filter((batch) => {
+        const ownerName = batch.productOwnerId
+          ? (ownerNames.get(batch.productOwnerId) ?? "")
+          : "Unassigned";
+        return (
+          batch.name.toLowerCase().includes(normalizedSearch) ||
+          ownerName.toLowerCase().includes(normalizedSearch)
+        );
+      })
+    : batches;
+  const maxRevenue = Math.max(...visibleBatches.map((batch) => batch.revenue), 0);
   const bidColumnCount = canManage ? 6 : 4;
-  const openBatches = batches.filter((batch) => batch.status === "open");
-  const closedBatches = batches.filter((batch) => batch.status === "closed");
-  const depositedCount = batches.filter((batch) => batch.depositConfirmed).length;
+  const openBatches = visibleBatches.filter((batch) => batch.status === "open");
+  const closedBatches = visibleBatches.filter((batch) => batch.status === "closed");
+  const depositedCount = visibleBatches.filter((batch) => batch.depositConfirmed).length;
 
   function toggleOwnerGroup(ownerId: string) {
     setCollapsedOwnerIds((current) => {
@@ -727,7 +758,7 @@ export function BidDocumentManager({
   const ownerGroups = (() => {
     const groups = new Map<string, BidDocumentBatchListItem[]>();
 
-    for (const batch of batches) {
+    for (const batch of visibleBatches) {
       const key = batch.productOwnerId ?? "unassigned";
       const items = groups.get(key) ?? [];
       items.push(batch);
@@ -881,11 +912,12 @@ export function BidDocumentManager({
 
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [ownerFilter, statusFilter]);
+  }, [ownerFilter, statusFilter, depositFilter, normalizedSearch]);
 
   const allSelected =
-    batches.length > 0 && batches.every((batch) => selectedIds.has(batch.id));
-  const someSelected = batches.some((batch) => selectedIds.has(batch.id));
+    visibleBatches.length > 0 &&
+    visibleBatches.every((batch) => selectedIds.has(batch.id));
+  const someSelected = visibleBatches.some((batch) => selectedIds.has(batch.id));
 
   function toggleSelected(id: string, selected: boolean) {
     setSelectedIds((current) => {
@@ -903,10 +935,10 @@ export function BidDocumentManager({
     setSelectedIds((current) => {
       const next = new Set(current);
 
-      if (batches.every((batch) => next.has(batch.id))) {
-        batches.forEach((batch) => next.delete(batch.id));
+      if (visibleBatches.every((batch) => next.has(batch.id))) {
+        visibleBatches.forEach((batch) => next.delete(batch.id));
       } else {
-        batches.forEach((batch) => next.add(batch.id));
+        visibleBatches.forEach((batch) => next.add(batch.id));
       }
 
       return next;
@@ -1010,12 +1042,27 @@ export function BidDocumentManager({
     ownerFilter === ALL_OWNERS
       ? "All product owners"
       : (ownerNames.get(ownerFilter) ?? "All product owners");
+  const selectedDepositLabel = DEPOSIT_FILTER_LABELS[depositFilter];
+  const hasActiveFilters =
+    ownerFilter !== ALL_OWNERS ||
+    statusFilter !== ALL_STATUSES ||
+    depositFilter !== ALL_DEPOSITS ||
+    normalizedSearch.length > 0;
   const filterSummary = [
+    normalizedSearch ? `"${searchQuery.trim()}"` : null,
     ownerFilter === ALL_OWNERS ? null : selectedOwnerLabel,
     statusFilter === ALL_STATUSES ? null : selectedStatusLabel,
+    depositFilter === ALL_DEPOSITS ? null : selectedDepositLabel,
   ]
     .filter(Boolean)
     .join(" · ");
+
+  function resetFilters() {
+    setOwnerFilter(ALL_OWNERS);
+    setStatusFilter(ALL_STATUSES);
+    setDepositFilter(ALL_DEPOSITS);
+    setSearchQuery("");
+  }
 
   function handleSubmit(values: BidDocumentFormValues) {
     if (!formDialog) {
@@ -1040,191 +1087,331 @@ export function BidDocumentManager({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="space-y-4">
+      {/* Header: title & description on the left, primary actions on the right */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-title-xs font-semibold text-foreground">
             Bid document batches
           </h2>
-          <p className="mt-1 text-body-s text-muted-foreground">
+          <p className="mt-0.5 text-body-s text-muted-foreground">
             Revenue is total purchase × {BID_DOCUMENT_REVENUE_MULTIPLIER}, with no VAT.
           </p>
         </div>
 
-        <div className="grid w-full gap-2 sm:flex sm:flex-wrap sm:items-end lg:w-auto">
-          <div className="w-full sm:w-80">
-            <Label htmlFor={ownerFilterId} className="mb-1.5">
-              Product owner
-            </Label>
-            <Select
-              value={ownerFilter}
-              onValueChange={(value) =>
-                setOwnerFilter(typeof value === "string" ? value : ALL_OWNERS)
+        {canManage ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 gap-2"
+              disabled={selectedIds.size === 0}
+              title={
+                selectedIds.size === 0
+                  ? "Select one or more batches to print a letter"
+                  : "Print letter for selected batches"
               }
+              onClick={() => setIsLetterOpen(true)}
             >
-              <SelectTrigger
-                id={ownerFilterId}
-                title={selectedOwnerLabel}
-                className="h-9 w-full whitespace-nowrap"
-              >
-                <SelectValue>
-                  {(value) =>
-                    value === ALL_OWNERS || typeof value !== "string"
-                      ? "All product owners"
-                      : (ownerNames.get(value) ?? "All product owners")
-                  }
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_OWNERS}>All product owners</SelectItem>
-                {owners.map((owner) => (
-                  <SelectItem key={owner.id} value={owner.id}>
-                    {owner.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="w-full sm:w-40">
-            <Label htmlFor={statusFilterId} className="mb-1.5">
-              Bid type
-            </Label>
-            <Select
-              value={statusFilter}
-              onValueChange={(value) =>
-                setStatusFilter(typeof value === "string" ? value : ALL_STATUSES)
-              }
-            >
-              <SelectTrigger id={statusFilterId} className="h-9 w-full">
-                <SelectValue>
-                  {(value) =>
-                    value === ALL_STATUSES || typeof value !== "string"
-                      ? "All bid types"
-                      : (BATCH_STATUS_LABELS[value as BatchStatus] ?? "All bid types")
-                  }
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_STATUSES}>All bid types</SelectItem>
-                {BATCH_STATUSES.map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {BATCH_STATUS_LABELS[status]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {canManage ? (
-            <div className="flex w-full gap-2 sm:w-auto">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 flex-1 gap-2 sm:flex-none"
-                disabled={selectedIds.size === 0}
-                title={
-                  selectedIds.size === 0
-                    ? "Select one or more batches to print a letter"
-                    : "Print letter for selected batches"
-                }
-                onClick={() => setIsLetterOpen(true)}
-              >
-                <Printer aria-hidden="true" className="size-4" />
-                Print For letter
-              </Button>
-              {canCreate ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-9 flex-1 gap-2 sm:flex-none"
-                    onClick={() => setIsImportOpen(true)}
-                  >
-                    <Upload aria-hidden="true" className="size-4" />
-                    Import CSV
-                  </Button>
-                  <Button
-                    type="button"
-                    className="h-9 flex-1 gap-2 sm:flex-none"
-                    onClick={() => setFormDialog({ mode: "create" })}
-                  >
-                    <Plus aria-hidden="true" className="size-4" />
-                    New batch
-                  </Button>
-                </>
+              <Printer aria-hidden="true" className="size-4" />
+              <span>Print For letter</span>
+              {selectedIds.size > 0 ? (
+                <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-primary">
+                  {selectedIds.size}
+                </span>
               ) : null}
+            </Button>
+            {canCreate ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 gap-2"
+                  onClick={() => setIsImportOpen(true)}
+                >
+                  <Upload aria-hidden="true" className="size-4" />
+                  Import CSV
+                </Button>
+                <Button
+                  type="button"
+                  className="h-9 gap-2"
+                  onClick={() => setFormDialog({ mode: "create" })}
+                >
+                  <Plus aria-hidden="true" className="size-4" />
+                  New batch
+                </Button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Dedicated filter toolbar */}
+      <div className="rounded-xl border border-border bg-card p-2.5">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          {/* Quick search */}
+          <div className="relative min-w-0 flex-1">
+            <label htmlFor={searchFilterId} className="sr-only">
+              Search batches
+            </label>
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              id={searchFilterId}
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search batch or owner..."
+              className="h-9 pl-8 pr-8"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <X aria-hidden="true" className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_9.5rem] lg:flex lg:items-center">
+            {/* Product owner */}
+            <div className="min-w-0 lg:w-60">
+              <label htmlFor={ownerFilterId} className="sr-only">
+                Product owner
+              </label>
+              <Select
+                value={ownerFilter}
+                onValueChange={(value) =>
+                  setOwnerFilter(typeof value === "string" ? value : ALL_OWNERS)
+                }
+              >
+                <SelectTrigger
+                  id={ownerFilterId}
+                  title={selectedOwnerLabel}
+                  className="h-9 w-full whitespace-nowrap"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Building2
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0 truncate">
+                      <SelectValue>
+                        {(value) =>
+                          value === ALL_OWNERS || typeof value !== "string"
+                            ? "All owners"
+                            : (ownerNames.get(value) ?? "All owners")
+                        }
+                      </SelectValue>
+                    </span>
+                  </span>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_OWNERS}>All product owners</SelectItem>
+                  {owners.map((owner) => (
+                    <SelectItem key={owner.id} value={owner.id}>
+                      {owner.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
+
+            {/* Bid type */}
+            <div className="lg:w-36">
+              <label htmlFor={statusFilterId} className="sr-only">
+                Bid type
+              </label>
+              <Select
+                value={statusFilter}
+                onValueChange={(value) =>
+                  setStatusFilter(typeof value === "string" ? value : ALL_STATUSES)
+                }
+              >
+                <SelectTrigger id={statusFilterId} className="h-9 w-full">
+                  <SelectValue>
+                    {(value) =>
+                      value === ALL_STATUSES || typeof value !== "string"
+                        ? "All bid types"
+                        : (BATCH_STATUS_LABELS[value as BatchStatus] ?? "All bid types")
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_STATUSES}>All bid types</SelectItem>
+                  {BATCH_STATUSES.map((status) => (
+                    <SelectItem key={status} value={status}>
+                      {BATCH_STATUS_LABELS[status]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          {/* 1-click Deposit status segmented filter */}
+          <div
+            role="group"
+            aria-label="Filter by deposit status"
+            className="grid h-9 shrink-0 grid-cols-3 items-center gap-0.5 rounded-lg border border-border/70 bg-secondary/70 p-0.5 lg:flex"
+          >
+            {(
+              [
+                { value: ALL_DEPOSITS, label: "All" },
+                { value: "not_deposited", label: "Not deposited" },
+                { value: "deposited", label: "Deposited" },
+              ] as const
+            ).map((option) => {
+              const isActive = depositFilter === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setDepositFilter(option.value)}
+                  className={
+                    isActive
+                      ? option.value === "not_deposited"
+                        ? "inline-flex h-full items-center justify-center gap-1.5 rounded-md bg-background px-2.5 text-xs font-semibold whitespace-nowrap text-amber-800 shadow-xs ring-1 ring-amber-300/80 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                        : option.value === "deposited"
+                          ? "inline-flex h-full items-center justify-center gap-1.5 rounded-md bg-background px-2.5 text-xs font-semibold whitespace-nowrap text-emerald-800 shadow-xs ring-1 ring-emerald-300/80 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                          : "inline-flex h-full items-center justify-center gap-1.5 rounded-md bg-background px-2.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-xs ring-1 ring-border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                      : "inline-flex h-full items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+                  }
+                >
+                  {option.value !== ALL_DEPOSITS ? (
+                    <span
+                      aria-hidden="true"
+                      className={
+                        option.value === "not_deposited"
+                          ? "size-1.5 rounded-full bg-amber-500"
+                          : "size-1.5 rounded-full bg-emerald-500"
+                      }
+                    />
+                  ) : null}
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {hasActiveFilters ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 shrink-0 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={resetFilters}
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              Reset
+            </Button>
           ) : null}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Building2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
-          <span className="break-words text-body-s font-semibold text-foreground">
-            {selectedOwnerLabel}
+      {/* Slim contextual bar: bulk actions when selected, or active chips + count */}
+      {canManage && selectedIds.size > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-3.5 py-2">
+          <span className="text-body-xs font-semibold text-foreground">
+            {selectedIds.size}{" "}
+            {selectedIds.size === 1 ? "batch" : "batches"} selected
           </span>
-          {statusFilter !== ALL_STATUSES ? (
-            <Badge variant={statusFilter === "open" ? "success" : "destructive"}>
-              {selectedStatusLabel}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {canManage && selectedIds.size > 0 ? (
-            <div className="flex items-center gap-1.5">
-              <span className="text-body-xs text-muted-foreground">
-                {selectedIds.size} selected
-              </span>
-              {canUpdate ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1.5 border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
-                  disabled={selectedIds.size === 0 || setDeposit.isPending}
-                  onClick={() =>
-                    setDepositTarget({
-                      ids: [...selectedIds],
-                      confirmed: !batches
-                        .filter((batch) => selectedIds.has(batch.id))
-                        .every((batch) => batch.depositConfirmed),
-                    })
-                  }
-                >
-                  <BadgeCheck aria-hidden="true" className="size-3.5" />
-                  Deposit Confirmed
-                </Button>
-              ) : null}
-              {canDelete ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  className="h-7 gap-1.5"
-                  onClick={() => setIsBulkDeleteOpen(true)}
-                >
-                  <Trash2 aria-hidden="true" className="size-3.5" />
-                  Delete selected
-                </Button>
-              ) : null}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canUpdate ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="h-7"
-                onClick={() => setSelectedIds(new Set())}
+                className="h-7 gap-1.5 border-emerald-300 bg-background text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
+                disabled={selectedIds.size === 0 || setDeposit.isPending}
+                onClick={() =>
+                  setDepositTarget({
+                    ids: [...selectedIds],
+                    confirmed: !visibleBatches
+                      .filter((batch) => selectedIds.has(batch.id))
+                      .every((batch) => batch.depositConfirmed),
+                  })
+                }
               >
-                Clear
+                <BadgeCheck aria-hidden="true" className="size-3.5" />
+                Deposit Confirmed
               </Button>
-            </div>
-          ) : null}
-          {canManage && selectedIds.size === 0 && batches.length > 0 ? (
-            <p className="text-body-xs text-muted-foreground">
-              Select batches to enable Print For letter.
+            ) : null}
+            {canDelete ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="h-7 gap-1.5"
+                onClick={() => setIsBulkDeleteOpen(true)}
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+                Delete selected
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              Clear
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <p className="text-body-xs font-medium text-muted-foreground tabular-nums">
+              {listQuery.isPending
+                ? "Loading batches..."
+                : normalizedSearch && batches.length !== visibleBatches.length
+                  ? `Showing ${visibleBatches.length} of ${batches.length} batches`
+                  : `${visibleBatches.length} ${visibleBatches.length === 1 ? "batch" : "batches"}`}
             </p>
-          ) : null}
+            {ownerFilter !== ALL_OWNERS ? (
+              <button
+                type="button"
+                onClick={() => setOwnerFilter(ALL_OWNERS)}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+              >
+                <span className="max-w-48 truncate">{selectedOwnerLabel}</span>
+                <X aria-hidden="true" className="size-3 text-muted-foreground" />
+              </button>
+            ) : null}
+            {statusFilter !== ALL_STATUSES ? (
+              <button
+                type="button"
+                onClick={() => setStatusFilter(ALL_STATUSES)}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+              >
+                <span>{selectedStatusLabel}</span>
+                <X aria-hidden="true" className="size-3 text-muted-foreground" />
+              </button>
+            ) : null}
+            {depositFilter !== ALL_DEPOSITS ? (
+              <button
+                type="button"
+                onClick={() => setDepositFilter(ALL_DEPOSITS)}
+                className={
+                  depositFilter === "not_deposited"
+                    ? "inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-100"
+                    : "inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 transition-colors hover:bg-emerald-100"
+                }
+              >
+                <span>{selectedDepositLabel}</span>
+                <X aria-hidden="true" className="size-3 opacity-70" />
+              </button>
+            ) : null}
+          </div>
+
           <span className="inline-flex items-center gap-1.5 text-body-xxs text-muted-foreground">
             <span
               aria-hidden="true"
@@ -1233,13 +1420,8 @@ export function BidDocumentManager({
             Deposited
             {depositedCount > 0 ? ` (${depositedCount})` : ""}
           </span>
-          <p className="text-body-xs text-muted-foreground">
-            {listQuery.isPending
-              ? "Loading batches..."
-              : `${batches.length} ${batches.length === 1 ? "batch" : "batches"}`}
-          </p>
         </div>
-      </div>
+      )}
 
       {listQuery.isPending ? (
         <TableSkeleton />
@@ -1263,7 +1445,7 @@ export function BidDocumentManager({
             Try again
           </Button>
         </div>
-      ) : batches.length === 0 ? (
+      ) : visibleBatches.length === 0 ? (
         <Empty className="rounded-xl border border-dashed border-border">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -1274,11 +1456,23 @@ export function BidDocumentManager({
             </EmptyTitle>
             <EmptyDescription>
               {filterSummary
-                ? `There are no batches for ${filterSummary}.`
+                ? `There are no batches matching ${filterSummary}.`
                 : "Create a batch or import a CSV to start recording bid document revenue."}
             </EmptyDescription>
           </EmptyHeader>
-          {canManage && canCreate ? (
+          {hasActiveFilters ? (
+            <EmptyContent>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 gap-2"
+                onClick={resetFilters}
+              >
+                <RotateCcw aria-hidden="true" className="size-4" />
+                Reset filters
+              </Button>
+            </EmptyContent>
+          ) : canManage && canCreate ? (
             <EmptyContent>
               <Button
                 type="button"
@@ -1377,11 +1571,11 @@ export function BidDocumentManager({
                     status="closed"
                   />
                 ) : null}
-                {!canManage && statusFilter === ALL_STATUSES && batches.length > 0 ? (
+                {!canManage && statusFilter === ALL_STATUSES && visibleBatches.length > 0 ? (
                   <TotalsRow
                     label="Grand total"
-                    totals={summarizeBatches(batches)}
-                    count={batches.length}
+                    totals={summarizeBatches(visibleBatches)}
+                    count={visibleBatches.length}
                     emphasis
                   />
                 ) : null}
@@ -1449,7 +1643,7 @@ export function BidDocumentManager({
 
       {isLetterOpen ? (
         <LetterPrintDialog
-          batches={batches.filter((batch) => selectedIds.has(batch.id))}
+          batches={visibleBatches.filter((batch) => selectedIds.has(batch.id))}
           owners={owners}
           canSaveFormat={canUpdate}
           onClose={() => setIsLetterOpen(false)}

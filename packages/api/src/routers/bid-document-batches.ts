@@ -76,6 +76,7 @@ export const bidDocumentBatchesRouter = router({
         .object({
           productOwnerId: z.string().optional(),
           status: z.enum(BATCH_STATUSES).optional(),
+          depositConfirmed: z.boolean().optional(),
         })
         .optional(),
     )
@@ -88,6 +89,12 @@ export const bidDocumentBatchesRouter = router({
 
       if (input?.status) {
         filter.status = input.status;
+      }
+
+      if (input?.depositConfirmed === true) {
+        filter.depositConfirmed = true;
+      } else if (input?.depositConfirmed === false) {
+        filter.depositConfirmed = { $ne: true };
       }
 
       const documents = await ctx.db
