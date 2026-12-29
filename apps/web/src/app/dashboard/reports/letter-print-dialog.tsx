@@ -42,6 +42,11 @@ import { toast } from "sonner";
 import { toJpeg, toPng } from "html-to-image";
 import { jsPDF } from "jspdf";
 
+import { EthiopianDatePicker } from "@/components/ethiopian-date-picker";
+import {
+  formatEthiopianDate,
+  gregorianToEthiopian,
+} from "@/lib/ethiopian-calendar";
 import { useTRPC } from "@/utils/trpc";
 
 const PRINT_ROOT_ID = "letter-print-root";
@@ -73,25 +78,8 @@ export function formatBirr(value: number) {
       });
 }
 
-// Fixed Amharic month abbreviations with Latin digits, independent of the
-// browser/OS ICU data (which can switch to Ethiopic numerals or longer names).
-const AMHARIC_MONTHS = [
-  "ጥር",
-  "ፈብር",
-  "ማር",
-  "አፕሪ",
-  "ሜይ",
-  "ሰኔ",
-  "ሐምሌ",
-  "ኦገስ",
-  "ሴፕት",
-  "ኦክቶ",
-  "ኖቬም",
-  "ዲሴም",
-] as const;
-
 export function formatLetterDate(date = new Date()) {
-  return `${date.getDate()} ${AMHARIC_MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+  return formatEthiopianDate(gregorianToEthiopian(date), "standard");
 }
 
 export function buildInitialValues(
@@ -796,10 +784,10 @@ export function LetterPrintDialog({
             <div className="mx-auto mb-5 grid max-w-3xl gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor={dateId}>ቀን / Date</Label>
-                <Input
+                <EthiopianDatePicker
                   id={dateId}
                   value={values.date}
-                  onChange={(event) => setField("date", event.target.value)}
+                  onChange={(formatted) => setField("date", formatted)}
                 />
               </div>
               <div className="space-y-1.5">
