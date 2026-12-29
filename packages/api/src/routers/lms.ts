@@ -1,6 +1,8 @@
 import { TRPCError } from "@trpc/server";
+import { ObjectId } from "mongodb";
 import { z } from "zod";
 
+import { BID_DOCUMENT_BATCHES_COLLECTION } from "../bid-document-batches";
 import { permissionProcedure, router } from "../index";
 import {
   bidLetterExternalId,
@@ -70,8 +72,25 @@ export const lmsRouter = router({
 
   registerBidLetter: permissionProcedure("create")
     .input(registerInput)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       const config = requireConfig();
+
+      // Every new set of batch ids uses up a real LMS number, so only
+      // bid-document batches that exist may be registered.
+      const uniqueIds = [...new Set(input.batchIds)];
+      if (!uniqueIds.every((id) => ObjectId.isValid(id))) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Batch is invalid" });
+      }
+      const found = await ctx.db
+        .collection(BID_DOCUMENT_BATCHES_COLLECTION)
+        .countDocuments({ _id: { $in: uniqueIds.map((id) => new ObjectId(id)) } });
+      if (found !== uniqueIds.length) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "One or more batches were not found",
+        });
+      }
+
       try {
         return await registerLmsOutgoingLetter(config, {
           recipient: input.recipient,
