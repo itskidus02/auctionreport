@@ -13,6 +13,19 @@ export type LmsPerson = {
   username: string;
 };
 
+export type LmsChoice = {
+  value: string;
+  label: string;
+};
+
+export type LmsOptions = {
+  departmentName: string;
+  priorities: LmsChoice[];
+  defaultPriority: string;
+  letterTypes: LmsChoice[];
+  defaultLetterType: string;
+};
+
 export type LmsLetter = {
   id: number;
   referenceNo: string;
@@ -116,12 +129,44 @@ export async function listLmsPeople(
   };
 }
 
+function toChoices(value: unknown): LmsChoice[] {
+  return (Array.isArray(value) ? value : []).flatMap((entry) => {
+    const choice = entry as Partial<LmsChoice>;
+    return typeof choice.value === "string" && typeof choice.label === "string"
+      ? [{ value: choice.value, label: choice.label }]
+      : [];
+  });
+}
+
+/** The priority and letter type lists LMS uses, so both apps stay in step. */
+export async function getLmsOptions(
+  config: LmsConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<LmsOptions> {
+  const { body } = await lmsFetch(config, "/api/v1/options/", { method: "GET" }, fetchImpl);
+  const department = (body.department ?? {}) as { name?: unknown };
+  const priorities = toChoices(body.priorities);
+  const letterTypes = toChoices(body.letter_types);
+  const pickDefault = (choices: LmsChoice[], wanted: unknown) =>
+    choices.find((choice) => choice.value === wanted)?.value ?? choices[0]?.value ?? "";
+  return {
+    departmentName: typeof department.name === "string" ? department.name : "",
+    priorities,
+    defaultPriority: pickDefault(priorities, body.default_priority),
+    letterTypes,
+    defaultLetterType: pickDefault(letterTypes, body.default_letter_type),
+  };
+}
+
 export async function registerLmsOutgoingLetter(
   config: LmsConfig,
   letter: {
     recipient: string;
+    attentionTo?: string;
     subject: string;
     assignedPersonId: number;
+    priority?: string;
+    letterType?: string;
     externalId: string;
   },
   fetchImpl: typeof fetch = fetch,
@@ -133,8 +178,11 @@ export async function registerLmsOutgoingLetter(
       method: "POST",
       body: {
         recipient: letter.recipient,
+        attention_to: letter.attentionTo ?? "",
         subject: letter.subject,
         assigned_person_id: letter.assignedPersonId,
+        ...(letter.priority ? { priority: letter.priority } : {}),
+        ...(letter.letterType ? { letter_type: letter.letterType } : {}),
         external_id: letter.externalId,
       },
     },

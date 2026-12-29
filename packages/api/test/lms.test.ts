@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   bidLetterExternalId,
   getLmsConfig,
+  getLmsOptions,
   LmsError,
   listLmsPeople,
   registerLmsOutgoingLetter,
@@ -93,6 +94,60 @@ describe("listLmsPeople", () => {
   });
 });
 
+describe("getLmsOptions", () => {
+  test("maps LMS's lists and defaults", async () => {
+    const calls: Call[] = [];
+    const options = await getLmsOptions(
+      config,
+      fakeFetch(
+        200,
+        {
+          department: { name: "Finance", code: "FIN" },
+          priorities: [
+            { value: "NORMAL", label: "Normal" },
+            { value: "URGENT", label: "Urgent" },
+            { value: 5 },
+          ],
+          default_priority: "NORMAL",
+          letter_types: [
+            { value: "HARDCOPY", label: "Hardcopy" },
+            { value: "DIGITAL", label: "Digital" },
+          ],
+          default_letter_type: "DIGITAL",
+        },
+        calls,
+      ),
+    );
+    expect(calls[0]?.url).toBe("https://lms.example.com/api/v1/options/");
+    expect(options).toEqual({
+      departmentName: "Finance",
+      priorities: [
+        { value: "NORMAL", label: "Normal" },
+        { value: "URGENT", label: "Urgent" },
+      ],
+      defaultPriority: "NORMAL",
+      letterTypes: [
+        { value: "HARDCOPY", label: "Hardcopy" },
+        { value: "DIGITAL", label: "Digital" },
+      ],
+      defaultLetterType: "DIGITAL",
+    });
+  });
+
+  test("falls back to the first choice when the default is missing", async () => {
+    const options = await getLmsOptions(
+      config,
+      fakeFetch(200, {
+        priorities: [{ value: "URGENT", label: "Urgent" }],
+        default_priority: "NORMAL",
+        letter_types: [],
+      }),
+    );
+    expect(options.defaultPriority).toBe("URGENT");
+    expect(options.defaultLetterType).toBe("");
+  });
+});
+
 describe("registerLmsOutgoingLetter", () => {
   const letter = {
     recipient: "ለ ጉሙሩክ ኮሚሽን አዳማ ቅርንጫፍ ጽ/ቤት",
@@ -113,8 +168,27 @@ describe("registerLmsOutgoingLetter", () => {
     expect(calls[0]?.init.method).toBe("POST");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
       recipient: letter.recipient,
+      attention_to: "",
       subject: letter.subject,
       assigned_person_id: 3,
+      external_id: "bid-letter:abc",
+    });
+  });
+
+  test("sends attention, priority and letter type", async () => {
+    const calls: Call[] = [];
+    await registerLmsOutgoingLetter(
+      config,
+      { ...letter, attentionTo: "Branch manager", priority: "URGENT", letterType: "HARDCOPY" },
+      fakeFetch(201, { id: 9, reference_no: "AE/FIN/0001/26", created: true }, calls),
+    );
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      recipient: letter.recipient,
+      attention_to: "Branch manager",
+      subject: letter.subject,
+      assigned_person_id: 3,
+      priority: "URGENT",
+      letter_type: "HARDCOPY",
       external_id: "bid-letter:abc",
     });
   });

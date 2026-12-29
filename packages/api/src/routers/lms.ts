@@ -5,6 +5,7 @@ import { permissionProcedure, router } from "../index";
 import {
   bidLetterExternalId,
   getLmsConfig,
+  getLmsOptions,
   LmsError,
   listLmsPeople,
   registerLmsOutgoingLetter,
@@ -33,8 +34,12 @@ function requireConfig() {
 
 const registerInput = z.object({
   recipient: z.string().trim().min(1, "Recipient is required").max(200),
+  attentionTo: z.string().trim().max(200).default(""),
   subject: z.string().trim().min(1, "Subject is required").max(300),
   assignedPersonId: z.number().int().positive(),
+  // Checked against LMS's own lists by LMS; see lms.options.
+  priority: z.string().trim().min(1).max(20),
+  letterType: z.string().trim().min(1).max(20),
   batchIds: z.array(z.string().trim().min(1).max(64)).min(1).max(500),
 });
 
@@ -53,6 +58,16 @@ export const lmsRouter = router({
     }
   }),
 
+  /** Priority and letter type choices, taken from LMS. */
+  options: permissionProcedure("read").query(async () => {
+    const config = requireConfig();
+    try {
+      return await getLmsOptions(config);
+    } catch (error) {
+      throw toTrpcError(error);
+    }
+  }),
+
   registerBidLetter: permissionProcedure("create")
     .input(registerInput)
     .mutation(async ({ input }) => {
@@ -60,8 +75,11 @@ export const lmsRouter = router({
       try {
         return await registerLmsOutgoingLetter(config, {
           recipient: input.recipient,
+          attentionTo: input.attentionTo,
           subject: input.subject,
           assignedPersonId: input.assignedPersonId,
+          priority: input.priority,
+          letterType: input.letterType,
           externalId: bidLetterExternalId(input.batchIds),
         });
       } catch (error) {
