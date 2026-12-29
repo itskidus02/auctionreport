@@ -2,7 +2,7 @@ import { Binary, ObjectId } from "mongodb";
 import type { NextRequest } from "next/server";
 
 import { getServerSession } from "@/lib/session";
-import { db } from "@/services";
+import { getDb } from "@/services";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +51,7 @@ export async function GET(
     return new Response("Not found", { status: 404 });
   }
 
+  const db = await getDb();
   const document = await db.collection<LogoRecord>("productOwner").findOne(
     { _id: new ObjectId(id) },
     {

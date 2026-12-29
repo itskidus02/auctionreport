@@ -1646,6 +1646,7 @@ export function BidDocumentManager({
           batches={visibleBatches.filter((batch) => selectedIds.has(batch.id))}
           owners={owners}
           canSaveFormat={canUpdate}
+          canRegisterLms={canCreate}
           onClose={() => setIsLetterOpen(false)}
         />
       ) : null}

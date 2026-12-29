@@ -4,7 +4,7 @@ import { Ticket } from "lucide-react";
 import type { Metadata } from "next";
 
 import { requireServerSession } from "@/lib/session";
-import { db } from "@/services";
+import { getDb } from "@/services";
 
 import { TicketsManager } from "./tickets-manager";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default async function TicketsPage() {
   const session = await requireServerSession();
-  const access = await getUserAccess(db, session.user);
+  const access = await getUserAccess(await getDb(), session.user);
 
   // The dashboard layout shows the access gate for accounts without any
   // permission. Returning null here keeps ticket content out of the payload.

@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 
 import { requireServerSession } from "@/lib/session";
 import { ReportsManager } from "./reports-manager";
-import { db } from "@/services";
+import { getDb } from "@/services";
 
 export const metadata: Metadata = {
   title: "Reports",
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default async function ReportsPage() {
   const session = await requireServerSession();
-  const access = await getUserAccess(db, session.user);
+  const access = await getUserAccess(await getDb(), session.user);
 
   // The dashboard layout shows the access gate for accounts without any
   // permission. Returning null here keeps report content out of the streamed

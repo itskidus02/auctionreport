@@ -1,13 +1,14 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/services";
+import { getAuth } from "@/services";
 
 /**
  * Authoritative server-side session lookup. Use this in Server Components,
  * layouts, route handlers, and server actions. Never rely on client-side UI.
  */
 export async function getServerSession() {
+  const auth = await getAuth();
   return auth.api.getSession({
     headers: await headers(),
   });
