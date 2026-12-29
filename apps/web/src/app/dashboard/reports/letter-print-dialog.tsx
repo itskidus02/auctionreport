@@ -23,12 +23,20 @@ import {
 } from "@auctionreport/ui/components/dropdown-menu";
 import { Input } from "@auctionreport/ui/components/input";
 import { Label } from "@auctionreport/ui/components/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@auctionreport/ui/components/select";
 import { Switch } from "@auctionreport/ui/components/switch";
 import { Textarea } from "@auctionreport/ui/components/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
   Download,
+  Hash,
   LoaderCircle,
   Pencil,
   Printer,
@@ -453,16 +461,31 @@ export function LetterPrintDialog({
   batches,
   owners,
   canSaveFormat = false,
+  canRegisterLms = false,
   onClose,
 }: {
   batches: BidDocumentBatchListItem[];
   owners: ProductOwnerListItem[];
   canSaveFormat?: boolean;
+  /** Needs the create permission: registering uses up an LMS reference number. */
+  canRegisterLms?: boolean;
   onClose: () => void;
 }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const templateQuery = useQuery(trpc.letterTemplate.get.queryOptions());
+  const lmsStatusQuery = useQuery({
+    ...trpc.lms.status.queryOptions(),
+    enabled: canRegisterLms,
+  });
+  const isLmsEnabled = canRegisterLms && lmsStatusQuery.data?.configured === true;
+  const lmsPeopleQuery = useQuery({
+    ...trpc.lms.people.queryOptions(),
+    enabled: isLmsEnabled,
+    retry: false,
+  });
+  const [lmsPersonId, setLmsPersonId] = useState<string>("");
+  const lmsPersonSelectId = useId();
 
   const [values, setValues] = useState<LetterValues>(() =>
     buildInitialValues(batches, owners),
@@ -548,6 +571,44 @@ export function LetterPrintDialog({
         line.id === id ? { ...line, [key]: value } : line,
       ),
     }));
+  }
+
+  const registerLms = useMutation(
+    trpc.lms.registerBidLetter.mutationOptions({
+      onSuccess: (letter) => {
+        setField("refNo", letter.referenceNo);
+        toast.success(
+          letter.created
+            ? `LMS number ${letter.referenceNo} registered`
+            : `These batches already have LMS number ${letter.referenceNo}`,
+        );
+      },
+      onError: (error) => {
+        toast.error(error.message || "Could not get an LMS number");
+      },
+    }),
+  );
+
+  function handleRegisterLms() {
+    const assignedPersonId = Number(lmsPersonId);
+    if (!assignedPersonId) {
+      toast.error("Choose who the letter is assigned to in the LMS");
+      return;
+    }
+    const recipient = [
+      template.recipientPrefix,
+      values.branchRecipient,
+      template.recipientSuffix,
+    ]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(" ");
+    registerLms.mutate({
+      recipient,
+      subject: template.subject,
+      assignedPersonId,
+      batchIds: batches.map((batch) => batch.id),
+    });
   }
 
   function setTemplateField(key: keyof LetterTemplate, value: string) {
@@ -778,6 +839,58 @@ export function LetterPrintDialog({
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : null}
+
+            {isLmsEnabled ? (
+              <div className="mx-auto mb-3 flex max-w-3xl flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-end">
+                <div className="flex-1 space-y-1.5">
+                  <Label htmlFor={lmsPersonSelectId}>
+                    LMS assignee
+                    {lmsPeopleQuery.data?.departmentName
+                      ? ` (${lmsPeopleQuery.data.departmentName})`
+                      : ""}
+                  </Label>
+                  <Select
+                    value={lmsPersonId}
+                    onValueChange={(value) =>
+                      setLmsPersonId(typeof value === "string" ? value : "")
+                    }
+                    disabled={!lmsPeopleQuery.data || registerLms.isPending}
+                  >
+                    <SelectTrigger id={lmsPersonSelectId} className="w-full">
+                      <SelectValue>
+                        {(value) =>
+                          lmsPeopleQuery.data?.people.find(
+                            (person) => String(person.id) === value,
+                          )?.name ??
+                          (lmsPeopleQuery.isError
+                            ? "Could not load LMS people"
+                            : "Choose a person")
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(lmsPeopleQuery.data?.people ?? []).map((person) => (
+                        <SelectItem key={person.id} value={String(person.id)}>
+                          {person.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button
+                  type="button"
+                  onClick={handleRegisterLms}
+                  disabled={!lmsPersonId || registerLms.isPending}
+                >
+                  {registerLms.isPending ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <Hash />
+                  )}
+                  Get LMS number
+                </Button>
               </div>
             ) : null}
 
