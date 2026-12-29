@@ -25,3 +25,4 @@ export async function getAuth() {
   }
   return cachedAuth.auth;
 }
+
