@@ -5,6 +5,7 @@ import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
 import {
   DEFAULT_LETTER_TEMPLATE,
   LETTER_TEMPLATE_FIELDS,
+  lmsLetterTakesPdf,
   lmsRecipientFromLetter,
   lmsSubjectFromLetter,
   type LetterTemplate,
@@ -638,27 +639,33 @@ export function LetterPrintDialog({
   }
 
   // The LMS letter this dialog registered or found, so its PDF can be attached.
-  const [lmsLetter, setLmsLetter] = useState<{ id: number; referenceNo: string } | null>(
-    null,
-  );
+  const [lmsLetter, setLmsLetter] = useState<{
+    id: number;
+    referenceNo: string;
+    takesPdf: boolean;
+  } | null>(null);
   const [isAutoAttachPending, setIsAutoAttachPending] = useState(false);
   const [isBuildingLmsPdf, setIsBuildingLmsPdf] = useState(false);
   const [lmsAttachedName, setLmsAttachedName] = useState<string | null>(null);
 
   const registerLms = useMutation(
     trpc.lms.registerBidLetter.mutationOptions({
-      onSuccess: (letter) => {
+      onSuccess: (letter, sent) => {
+        // Only a digital letter gets its PDF in LMS; hard copy goes on paper.
+        const takesPdf = lmsLetterTakesPdf(sent.letterType);
         setField("refNo", letter.referenceNo);
-        setLmsLetter({ id: letter.id, referenceNo: letter.referenceNo });
+        setLmsLetter({ id: letter.id, referenceNo: letter.referenceNo, takesPdf });
         setLmsAttachedName(null);
-        // A new number gets its PDF attached as soon as Ref No. shows on the
-        // sheet. A number that already existed may have its PDF already, so
-        // that one waits for "Attach to LMS".
-        setIsAutoAttachPending(letter.created);
+        // A new digital letter gets its PDF attached as soon as Ref No. shows
+        // on the sheet. A number that already existed may have its PDF
+        // already, so that one waits for "Attach to LMS".
+        setIsAutoAttachPending(takesPdf && letter.created);
         toast.success(
           letter.created
             ? `LMS number ${letter.referenceNo} registered`
-            : `These batches already have LMS number ${letter.referenceNo}. Press Attach to LMS to add the PDF.`,
+            : takesPdf
+              ? `These batches already have LMS number ${letter.referenceNo}. Press Attach to LMS to add the PDF.`
+              : `These batches already have LMS number ${letter.referenceNo}`,
         );
       },
       onError: (error) => {
@@ -772,7 +779,7 @@ export function LetterPrintDialog({
   }
 
   async function handleAttachToLms() {
-    if (!lmsLetter || attachLms.isPending || isBuildingLmsPdf) return;
+    if (!lmsLetter?.takesPdf || attachLms.isPending || isBuildingLmsPdf) return;
     if (values.refNo.trim() !== lmsLetter.referenceNo) {
       toast.error(`Ref No. must be ${lmsLetter.referenceNo} before attaching to LMS`);
       return;
@@ -1108,7 +1115,7 @@ export function LetterPrintDialog({
                     </Button>
                   </div>
                 </div>
-                {lmsLetter ? (
+                {lmsLetter?.takesPdf ? (
                   <div className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-body-s" role="status">
                       {isBuildingLmsPdf || attachLms.isPending

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   DEFAULT_LETTER_TEMPLATE,
+  lmsLetterTakesPdf,
   lmsRecipientFromLetter,
   lmsSubjectFromLetter,
 } from "../src/letter-template";
@@ -50,5 +51,17 @@ describe("lmsSubjectFromLetter", () => {
   test("leaves ጉዳዩ alone when it is part of the subject itself", () => {
     expect(lmsSubjectFromLetter("የጨረታ ሰነድ ጉዳዩ")).toBe("የጨረታ ሰነድ ጉዳዩ");
     expect(lmsSubjectFromLetter("ጉዳዩ የጨረታ ሰነድ")).toBe("ጉዳዩ የጨረታ ሰነድ");
+  });
+});
+
+describe("lmsLetterTakesPdf", () => {
+  test("digital letters take a PDF", () => {
+    expect(lmsLetterTakesPdf("DIGITAL")).toBe(true);
+    expect(lmsLetterTakesPdf(" digital ")).toBe(true);
+  });
+
+  test("hard-copy and unknown letter types don't", () => {
+    expect(lmsLetterTakesPdf("HARDCOPY")).toBe(false);
+    expect(lmsLetterTakesPdf("")).toBe(false);
   });
 });
