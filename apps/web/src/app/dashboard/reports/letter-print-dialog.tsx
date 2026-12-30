@@ -287,6 +287,7 @@ export function LetterSheet({
   onChangeLine,
   onTemplateChange,
   showStamp = true,
+  showSignature = true,
   hideLetterhead = false,
   sheetRef,
 }: {
@@ -296,6 +297,7 @@ export function LetterSheet({
   onChangeLine?: (id: string, key: LetterLineField, value: string) => void;
   onTemplateChange?: (field: keyof LetterTemplate, value: string) => void;
   showStamp?: boolean;
+  showSignature?: boolean;
   hideLetterhead?: boolean;
   sheetRef?: React.Ref<HTMLElement>;
 }) {
@@ -472,6 +474,13 @@ export function LetterSheet({
           ) : null}
           <div className="letter-signature-text">
             <p>{segment("greeting")}</p>
+            {showSignature ? (
+              <img
+                src="/signture.png"
+                alt="Signature"
+                className="letter-signature-image"
+              />
+            ) : null}
             <p className="letter-signature-name">{segment("signerName")}</p>
             <p>{segment("signerTitle")}</p>
           </div>
@@ -583,6 +592,7 @@ export function LetterPrintDialog({
   const [isFormatOpen, setIsFormatOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [showStamp, setShowStamp] = useState(true);
+  const [showSignature, setShowSignature] = useState(true);
   const [printWithCopy, setPrintWithCopy] = useState(false);
   const pdfSheetRef = useRef<HTMLElement>(null);
   const copySheetRef = useRef<HTMLElement>(null);
@@ -594,6 +604,7 @@ export function LetterPrintDialog({
   const totalAmountId = useId();
   const totalWordsId = useId();
   const stampToggleId = useId();
+  const signatureToggleId = useId();
   const copyToggleId = useId();
 
   // Load the saved browser-editable format once; local edits stay intact.
@@ -1257,15 +1268,33 @@ export function LetterPrintDialog({
                   Print with copy
                 </Label>
               </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  id={stampToggleId}
-                  checked={showStamp}
-                  onCheckedChange={setShowStamp}
-                />
-                <Label htmlFor={stampToggleId} className="cursor-pointer text-body-xs">
-                  Show stamp
-                </Label>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id={signatureToggleId}
+                    checked={showSignature}
+                    onCheckedChange={setShowSignature}
+                  />
+                  <Label
+                    htmlFor={signatureToggleId}
+                    className="cursor-pointer text-body-xs"
+                  >
+                    Show signature
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id={stampToggleId}
+                    checked={showStamp}
+                    onCheckedChange={setShowStamp}
+                  />
+                  <Label
+                    htmlFor={stampToggleId}
+                    className="cursor-pointer text-body-xs"
+                  >
+                    Show stamp
+                  </Label>
+                </div>
               </div>
             </div>
 
@@ -1277,6 +1306,7 @@ export function LetterPrintDialog({
                 onChangeLine={setLine}
                 onTemplateChange={setTemplateField}
                 showStamp={showStamp}
+                showSignature={showSignature}
               />
             </div>
           </div>
@@ -1296,6 +1326,7 @@ export function LetterPrintDialog({
                 values={values}
                 template={template}
                 showStamp={showStamp}
+                showSignature={showSignature}
                 sheetRef={pdfSheetRef}
               />
               {printWithCopy ? (
@@ -1303,6 +1334,7 @@ export function LetterPrintDialog({
                   values={values}
                   template={template}
                   showStamp={showStamp}
+                  showSignature={showSignature}
                   hideLetterhead
                   sheetRef={copySheetRef}
                 />

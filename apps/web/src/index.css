@@ -120,11 +120,30 @@
 
 .letter-signature-text {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.letter-signature-image {
+  display: block;
+  max-width: 44mm;
+  max-height: 16mm;
+  width: auto;
+  height: auto;
+  margin-top: 2mm;
+  margin-bottom: 1mm;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 .letter-signature-name {
   font-weight: 700;
   margin-top: 12mm;
+}
+
+.letter-signature-image + .letter-signature-name {
+  margin-top: 0;
 }
 
 .letter-stamp {
