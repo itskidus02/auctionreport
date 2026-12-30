@@ -64,6 +64,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Trash2,
@@ -75,6 +76,7 @@ import { toast } from "sonner";
 import { FintrackIcon } from "@/components/fintrack-icon";
 import { useTRPC } from "@/utils/trpc";
 
+import { CpoLetterPrintDialog } from "./cpo-letter-print-dialog";
 import { DeleteBatchesDialog } from "./delete-batches-dialog";
 import { DepositConfirmationDialog } from "./deposit-confirmation-dialog";
 
@@ -695,6 +697,7 @@ export function ForfeitedCpoManager({
     confirmed: boolean;
     batchName?: string;
   } | null>(null);
+  const [isLetterOpen, setIsLetterOpen] = useState(false);
   const [collapsedOwnerIds, setCollapsedOwnerIds] = useState<Set<string>>(new Set());
 
   const ownerFilterId = useId();
@@ -1083,15 +1086,39 @@ export function ForfeitedCpoManager({
           </p>
         </div>
 
-        {canManage && canCreate ? (
-          <Button
-            type="button"
-            className="h-9 gap-2 self-start sm:self-auto"
-            onClick={() => setFormDialog({ mode: "create" })}
-          >
-            <Plus aria-hidden="true" className="size-4" />
-            New CPO
-          </Button>
+        {canManage ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 gap-2"
+              disabled={selectedIds.size === 0}
+              title={
+                selectedIds.size === 0
+                  ? "Select one or more CPOs to print a letter"
+                  : "Print letter for selected CPOs"
+              }
+              onClick={() => setIsLetterOpen(true)}
+            >
+              <Printer aria-hidden="true" className="size-4" />
+              <span>Print For letter</span>
+              {selectedIds.size > 0 ? (
+                <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-primary">
+                  {selectedIds.size}
+                </span>
+              ) : null}
+            </Button>
+            {canCreate ? (
+              <Button
+                type="button"
+                className="h-9 gap-2"
+                onClick={() => setFormDialog({ mode: "create" })}
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                New CPO
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
@@ -1620,6 +1647,16 @@ export function ForfeitedCpoManager({
               confirmed: depositTarget.confirmed,
             })
           }
+        />
+      ) : null}
+
+      {isLetterOpen ? (
+        <CpoLetterPrintDialog
+          cpos={visibleCpos.filter((item) => selectedIds.has(item.id))}
+          owners={owners}
+          canSaveFormat={canUpdate}
+          canRegisterLms={canCreate}
+          onClose={() => setIsLetterOpen(false)}
         />
       ) : null}
     </div>
