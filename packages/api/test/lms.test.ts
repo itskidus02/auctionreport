@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  attachLmsLetterPdf,
   bidLetterExternalId,
+  decodeLetterPdf,
   getLmsConfig,
   getLmsOptions,
   LmsError,
   listLmsPeople,
+  MAX_LETTER_PDF_BYTES,
   registerLmsOutgoingLetter,
 } from "../src/lms";
 
@@ -209,5 +212,69 @@ describe("registerLmsOutgoingLetter", () => {
     await expect(
       registerLmsOutgoingLetter(config, letter, fakeFetch(201, { id: 9 })),
     ).rejects.toMatchObject({ kind: "unavailable" });
+  });
+});
+
+const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n%test\n%%EOF\n");
+const PDF_BASE64 = Buffer.from(PDF_BYTES).toString("base64");
+
+describe("decodeLetterPdf", () => {
+  test("accepts plain base64 and a data: URI", () => {
+    expect(Array.from(decodeLetterPdf(PDF_BASE64))).toEqual(Array.from(PDF_BYTES));
+    expect(
+      Array.from(decodeLetterPdf(`data:application/pdf;filename=generated.pdf;base64,${PDF_BASE64}`)),
+    ).toEqual(Array.from(PDF_BYTES));
+  });
+
+  test("rejects files that are not PDFs", () => {
+    expect(() => decodeLetterPdf(Buffer.from("MZ not a pdf").toString("base64"))).toThrow(
+      "Only PDF files can be attached",
+    );
+  });
+
+  test("rejects text that is not base64", () => {
+    expect(() => decodeLetterPdf("not base64 at all!")).toThrow("could not be read");
+    expect(() => decodeLetterPdf("")).toThrow("could not be read");
+  });
+
+  test("rejects a PDF over the size limit", () => {
+    const big = new Uint8Array(MAX_LETTER_PDF_BYTES + 1);
+    big.set(PDF_BYTES);
+    expect(() => decodeLetterPdf(Buffer.from(big).toString("base64"))).toThrow("too large");
+  });
+});
+
+describe("attachLmsLetterPdf", () => {
+  test("posts the PDF as multipart form data", async () => {
+    const calls: Call[] = [];
+    const result = await attachLmsLetterPdf(
+      config,
+      { letterId: 9, pdf: PDF_BYTES },
+      fakeFetch(201, { id: 4, filename: "AE-FIN-0001-26.pdf", size: PDF_BYTES.byteLength }, calls),
+    );
+    expect(result).toEqual({ id: 4, filename: "AE-FIN-0001-26.pdf", size: PDF_BYTES.byteLength });
+    const call = calls[0]!;
+    expect(call.url).toBe("https://lms.example.com/api/v1/letters/9/attachments/");
+    expect(call.init.method).toBe("POST");
+    const headers = call.init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer lms_test-key");
+    expect(headers["Content-Type"]).toBeUndefined();
+    const form = call.init.body as FormData;
+    expect([...form.keys()]).toEqual(["file"]);
+    const file = form.get("file") as File;
+    expect(file.type).toBe("application/pdf");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(PDF_BYTES);
+  });
+
+  test("a letter LMS doesn't know is rejected with its message", async () => {
+    await expect(
+      attachLmsLetterPdf(config, { letterId: 9, pdf: PDF_BYTES }, fakeFetch(404, { error: "Letter not found" })),
+    ).rejects.toMatchObject({ kind: "rejected", message: "Letter not found" });
+  });
+
+  test("a file LMS finds too large is reported plainly", async () => {
+    await expect(
+      attachLmsLetterPdf(config, { letterId: 9, pdf: PDF_BYTES }, fakeFetch(413, "<html>")),
+    ).rejects.toMatchObject({ kind: "rejected", message: "The PDF is too large for the LMS" });
   });
 });

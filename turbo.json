@@ -32,6 +32,8 @@
     "DATABASE_URL",
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",
+    "LMS_API_KEY",
+    "LMS_API_URL",
     "NODE_ENV",
     "VERCEL",
     "VERCEL_ENV",

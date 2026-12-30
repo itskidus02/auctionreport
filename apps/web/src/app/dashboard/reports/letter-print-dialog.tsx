@@ -2,9 +2,13 @@
 
 import type { BidDocumentBatchListItem } from "@auctionreport/api/bid-document-batches";
 import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
+import { birrToAmharicWords, wordsAfterAmountChange } from "@auctionreport/api/amharic-amount";
 import {
   DEFAULT_LETTER_TEMPLATE,
   LETTER_TEMPLATE_FIELDS,
+  lmsLetterTakesPdf,
+  lmsRecipientFromLetter,
+  lmsSubjectFromLetter,
   type LetterTemplate,
 } from "@auctionreport/api/letter-template";
 import { Button } from "@auctionreport/ui/components/button";
@@ -38,6 +42,7 @@ import {
   Download,
   Hash,
   LoaderCircle,
+  Paperclip,
   Pencil,
   Printer,
   RotateCcw,
@@ -63,7 +68,11 @@ type LetterLine = {
   id: string;
   name: string;
   amount: string;
+  /** The amount in Amharic words, shown in brackets after the figure. */
+  words: string;
 };
+
+type LetterLineField = "name" | "amount" | "words";
 
 export type LetterValues = {
   date: string;
@@ -122,11 +131,13 @@ export function buildInitialValues(
     tenderNo,
     documentNo: String(batches.length),
     totalAmount: formatBirr(totalRevenue),
-    totalWords: "",
+    // The bracket after the total holds it in words; filled in, still editable.
+    totalWords: birrToAmharicWords(totalRevenue),
     lines: batches.map((batch) => ({
       id: batch.id,
       name: batch.name,
       amount: formatBirr(batch.revenue),
+      words: birrToAmharicWords(batch.revenue),
     })),
   };
 }
@@ -282,7 +293,7 @@ export function LetterSheet({
   values: LetterValues;
   template?: LetterTemplate;
   onChange?: <K extends keyof LetterValues>(key: K, value: LetterValues[K]) => void;
-  onChangeLine?: (id: string, key: "name" | "amount", value: string) => void;
+  onChangeLine?: (id: string, key: LetterLineField, value: string) => void;
   onTemplateChange?: (field: keyof LetterTemplate, value: string) => void;
   showStamp?: boolean;
   hideLetterhead?: boolean;
@@ -413,7 +424,20 @@ export function LetterSheet({
                 before=""
                 after=""
               />{" "}
-              {segment("lineClose")}
+              {segment("lineClose")}{" "}
+              {"("}
+              <Blank
+                label={`Revenue in words for ${line.name}`}
+                value={line.words}
+                onChange={
+                  onChangeLine
+                    ? (value) => onChangeLine(line.id, "words", value)
+                    : undefined
+                }
+                before=""
+                after=""
+              />
+              {")"}
             </li>
           ))}
         </ul>
@@ -614,7 +638,18 @@ export function LetterPrintDialog({
     key: K,
     value: LetterValues[K],
   ) {
-    setValues((current) => ({ ...current, [key]: value }));
+    setValues((current) => {
+      const next = { ...current, [key]: value };
+      // Keep the words in step with the total, unless someone wrote their own.
+      if (key === "totalAmount") {
+        next.totalWords = wordsAfterAmountChange(
+          current.totalAmount,
+          current.totalWords,
+          String(value),
+        );
+      }
+      return next;
+    });
   }
 
   function setBranch(value: string) {
@@ -625,27 +660,65 @@ export function LetterPrintDialog({
     }));
   }
 
-  function setLine(id: string, key: "name" | "amount", value: string) {
+  function setLine(id: string, key: LetterLineField, value: string) {
     setValues((current) => ({
       ...current,
-      lines: current.lines.map((line) =>
-        line.id === id ? { ...line, [key]: value } : line,
-      ),
+      lines: current.lines.map((line) => {
+        if (line.id !== id) return line;
+        const next = { ...line, [key]: value };
+        // Keep the words in step with the amount, unless someone wrote their own.
+        if (key === "amount") {
+          next.words = wordsAfterAmountChange(line.amount, line.words, value);
+        }
+        return next;
+      }),
     }));
   }
 
+  // The LMS letter this dialog registered or found, so its PDF can be attached.
+  const [lmsLetter, setLmsLetter] = useState<{
+    id: number;
+    referenceNo: string;
+    takesPdf: boolean;
+  } | null>(null);
+  const [isAutoAttachPending, setIsAutoAttachPending] = useState(false);
+  const [isBuildingLmsPdf, setIsBuildingLmsPdf] = useState(false);
+  const [lmsAttachedName, setLmsAttachedName] = useState<string | null>(null);
+
   const registerLms = useMutation(
     trpc.lms.registerBidLetter.mutationOptions({
-      onSuccess: (letter) => {
+      onSuccess: (letter, sent) => {
+        // Only a digital letter gets its PDF in LMS; hard copy goes on paper.
+        const takesPdf = lmsLetterTakesPdf(sent.letterType);
         setField("refNo", letter.referenceNo);
+        setLmsLetter({ id: letter.id, referenceNo: letter.referenceNo, takesPdf });
+        setLmsAttachedName(null);
+        // A new digital letter gets its PDF attached as soon as Ref No. shows
+        // on the sheet. A number that already existed may have its PDF
+        // already, so that one waits for "Attach to LMS".
+        setIsAutoAttachPending(takesPdf && letter.created);
         toast.success(
           letter.created
             ? `LMS number ${letter.referenceNo} registered`
-            : `These batches already have LMS number ${letter.referenceNo}`,
+            : takesPdf
+              ? `These batches already have LMS number ${letter.referenceNo}. Press Attach to LMS to add the PDF.`
+              : `These batches already have LMS number ${letter.referenceNo}`,
         );
       },
       onError: (error) => {
         toast.error(error.message || "Could not get an LMS number");
+      },
+    }),
+  );
+
+  const attachLms = useMutation(
+    trpc.lms.attachBidLetterPdf.mutationOptions({
+      onSuccess: (attachment) => {
+        setLmsAttachedName(attachment.filename || "letter PDF");
+        toast.success("PDF attached to LMS");
+      },
+      onError: (error) => {
+        toast.error(error.message || "Could not attach the PDF to LMS");
       },
     }),
   );
@@ -658,8 +731,9 @@ export function LetterPrintDialog({
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
-  const recipientForLms = lmsRecipient ?? letterRecipient;
-  const subjectForLms = lmsSubject ?? template.subject;
+  // Filled in from the letter without its "ለ" and "ጉዳዩ፦" lead-ins.
+  const recipientForLms = lmsRecipient ?? lmsRecipientFromLetter(letterRecipient);
+  const subjectForLms = lmsSubject ?? lmsSubjectFromLetter(template.subject);
   const priorityForLms = lmsPriority ?? lmsOptionsQuery.data?.defaultPriority ?? "";
   const letterTypeForLms =
     lmsLetterType ?? lmsOptionsQuery.data?.defaultLetterType ?? "";
@@ -699,6 +773,85 @@ export function LetterPrintDialog({
     window.requestAnimationFrame(() => window.print());
   }
 
+  /** Renders the letter sheet (and the copy page, if chosen) into a PDF. */
+  async function renderLetterPdf(
+    imageFormat: "png" | "jpeg",
+    withCopy: boolean,
+  ): Promise<jsPDF | null> {
+    const sheet = pdfSheetRef.current;
+    if (!sheet) return null;
+    const options = {
+      backgroundColor: "#ffffff",
+      pixelRatio: 2,
+      cacheBust: true,
+      width: 794,
+      height: 1123,
+    };
+    const render = (node: HTMLElement) =>
+      imageFormat === "jpeg"
+        ? toJpeg(node, { ...options, quality: 0.92 })
+        : toPng(node, options);
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4",
+      compress: true,
+    });
+    const imageType = imageFormat === "jpeg" ? "JPEG" : "PNG";
+    pdf.addImage(await render(sheet), imageType, 0, 0, 210, 297, undefined, "FAST");
+    if (withCopy && copySheetRef.current) {
+      pdf.addPage("a4", "portrait");
+      pdf.addImage(
+        await render(copySheetRef.current),
+        imageType,
+        0,
+        0,
+        210,
+        297,
+        undefined,
+        "FAST",
+      );
+    }
+    return pdf;
+  }
+
+  async function handleAttachToLms() {
+    if (!lmsLetter?.takesPdf || attachLms.isPending || isBuildingLmsPdf) return;
+    if (values.refNo.trim() !== lmsLetter.referenceNo) {
+      toast.error(`Ref No. must be ${lmsLetter.referenceNo} before attaching to LMS`);
+      return;
+    }
+    setIsBuildingLmsPdf(true);
+    let pdfBase64: string;
+    try {
+      // JPEG pages keep the file small enough to send through our server.
+      const pdf = await renderLetterPdf("jpeg", false);
+      if (!pdf) return;
+      pdfBase64 = pdf.output("datauristring").split(",")[1] ?? "";
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not build the PDF");
+      return;
+    } finally {
+      setIsBuildingLmsPdf(false);
+    }
+    attachLms.mutate({ letterId: lmsLetter.id, pdfBase64 });
+  }
+
+  // Attach automatically once the new number is on the sheet, so the PDF
+  // that LMS gets shows its own reference number.
+  useEffect(() => {
+    if (!isAutoAttachPending || !lmsLetter || values.refNo !== lmsLetter.referenceNo) {
+      return;
+    }
+    setIsAutoAttachPending(false);
+    const frame = window.requestAnimationFrame(() => {
+      void handleAttachToLms();
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // handleAttachToLms reads the latest values when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAutoAttachPending, lmsLetter, values.refNo]);
+
   async function handleDownload(format: "pdf" | "jpg" | "png") {
     const sheet = pdfSheetRef.current;
     if (!sheet || isDownloading) return;
@@ -712,26 +865,14 @@ export function LetterPrintDialog({
         width: 794,
         height: 1123,
       };
-      const dataUrl =
-        format === "jpg"
-          ? await toJpeg(sheet, { ...options, quality: 0.95 })
-          : await toPng(sheet, options);
-
       if (format === "pdf") {
-        const pdf = new jsPDF({
-          orientation: "portrait",
-          unit: "mm",
-          format: "a4",
-          compress: true,
-        });
-        pdf.addImage(dataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
-        if (printWithCopy && copySheetRef.current) {
-          const copyDataUrl = await toPng(copySheetRef.current, options);
-          pdf.addPage("a4", "portrait");
-          pdf.addImage(copyDataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
-        }
-        pdf.save("bid-document-letter.pdf");
+        const pdf = await renderLetterPdf("png", printWithCopy);
+        pdf?.save("bid-document-letter.pdf");
       } else {
+        const dataUrl =
+          format === "jpg"
+            ? await toJpeg(sheet, { ...options, quality: 0.95 })
+            : await toPng(sheet, options);
         const link = document.createElement("a");
         link.href = dataUrl;
         link.download = `bid-document-letter.${format}`;
@@ -1011,6 +1152,32 @@ export function LetterPrintDialog({
                     </Button>
                   </div>
                 </div>
+                {lmsLetter?.takesPdf ? (
+                  <div className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-body-s" role="status">
+                      {isBuildingLmsPdf || attachLms.isPending
+                        ? `Attaching the PDF to ${lmsLetter.referenceNo}…`
+                        : lmsAttachedName
+                          ? `PDF attached to ${lmsLetter.referenceNo} in LMS.`
+                          : attachLms.isError
+                            ? `The PDF did not reach LMS. Press Attach to LMS to try again.`
+                            : `${lmsLetter.referenceNo} has no PDF from this screen yet.`}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void handleAttachToLms()}
+                      disabled={isBuildingLmsPdf || attachLms.isPending}
+                    >
+                      {isBuildingLmsPdf || attachLms.isPending ? (
+                        <LoaderCircle className="animate-spin" />
+                      ) : (
+                        <Paperclip />
+                      )}
+                      {lmsAttachedName ? "Attach again" : "Attach to LMS"}
+                    </Button>
+                  </div>
+                ) : null}
                 <p className="text-body-xxs text-muted-foreground">
                   LMS sets the department, today&apos;s date and the first status.
                 </p>

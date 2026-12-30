@@ -45,6 +45,37 @@ export class LmsError extends Error {
 type LmsConfig = { baseUrl: string; apiKey: string };
 
 const TIMEOUT_MS = 10_000;
+const UPLOAD_TIMEOUT_MS = 30_000;
+
+/**
+ * Largest letter PDF the app forwards to LMS. The browser sends it to our
+ * server as base64 inside one request, and Vercel functions refuse request
+ * bodies over 4.5 MB, so this stays well under that once encoded.
+ */
+export const MAX_LETTER_PDF_BYTES = Math.floor(2.5 * 1024 * 1024);
+
+export type LmsAttachment = {
+  id: number;
+  filename: string;
+  size: number;
+};
+
+/** Decodes base64 and checks that it really is a PDF within the size limit. */
+export function decodeLetterPdf(pdfBase64: string): Uint8Array {
+  const cleaned = pdfBase64.replace(/^data:application\/pdf[^,]*,/, "").replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned) || cleaned.length === 0) {
+    throw new LmsError("The PDF could not be read", "rejected");
+  }
+  const bytes = new Uint8Array(Buffer.from(cleaned, "base64"));
+  if (bytes.byteLength > MAX_LETTER_PDF_BYTES) {
+    throw new LmsError("The PDF is too large to attach (2.5 MB at most)", "rejected");
+  }
+  const magic = Buffer.from(bytes.subarray(0, 5)).toString("latin1");
+  if (magic !== "%PDF-") {
+    throw new LmsError("Only PDF files can be attached", "rejected");
+  }
+  return bytes;
+}
 
 export function getLmsConfig(env: NodeJS.ProcessEnv = process.env): LmsConfig | null {
   const baseUrl = env.LMS_API_URL?.trim().replace(/\/+$/, "");
@@ -78,20 +109,27 @@ export function cpoLetterExternalId(cpoIds: string[]): string {
 async function lmsFetch(
   config: LmsConfig,
   path: string,
-  init: { method: "GET" | "POST"; body?: unknown },
+  init: { method: "GET" | "POST"; body?: unknown; timeoutMs?: number },
   fetchImpl: typeof fetch,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   let response: Response;
   try {
+    const isForm = init.body instanceof FormData;
     response = await fetchImpl(`${config.baseUrl}${path}`, {
       method: init.method,
       headers: {
         Authorization: `Bearer ${config.apiKey}`,
         Accept: "application/json",
-        ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
+        // FormData sets its own multipart boundary.
+        ...(init.body === undefined || isForm ? {} : { "Content-Type": "application/json" }),
       },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body:
+        init.body === undefined
+          ? undefined
+          : isForm
+            ? (init.body as FormData)
+            : JSON.stringify(init.body),
+      signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
       cache: "no-store",
     });
   } catch {
@@ -108,6 +146,9 @@ async function lmsFetch(
     // Non-JSON error pages fall through to the status checks below.
   }
 
+  if (response.status === 413) {
+    throw new LmsError("The PDF is too large for the LMS", "rejected");
+  }
   if (response.status === 401) {
     throw new LmsError("The LMS rejected the API key", "rejected");
   }
@@ -203,4 +244,36 @@ export async function registerLmsOutgoingLetter(
     throw new LmsError("The LMS gave no reference number", "unavailable");
   }
   return { id: body.id, referenceNo: body.reference_no, created: body.created === true };
+}
+
+/** Attaches the letter PDF to a letter this key registered. */
+export async function attachLmsLetterPdf(
+  config: LmsConfig,
+  attachment: {
+    letterId: number;
+    pdf: Uint8Array;
+  },
+  fetchImpl: typeof fetch = fetch,
+): Promise<LmsAttachment> {
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([attachment.pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }),
+    "letter.pdf",
+  );
+
+  const { body } = await lmsFetch(
+    config,
+    `/api/v1/letters/${attachment.letterId}/attachments/`,
+    { method: "POST", body: form, timeoutMs: UPLOAD_TIMEOUT_MS },
+    fetchImpl,
+  );
+  if (typeof body.id !== "number") {
+    throw new LmsError("The LMS did not confirm the attachment", "unavailable");
+  }
+  return {
+    id: body.id,
+    filename: typeof body.filename === "string" ? body.filename : "",
+    size: typeof body.size === "number" ? body.size : attachment.pdf.byteLength,
+  };
 }

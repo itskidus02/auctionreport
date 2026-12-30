@@ -77,6 +77,33 @@ export const LETTER_TEMPLATE_FIELDS: Array<{
   { key: "signerTitle", label: "Signer title" },
 ];
 
+// The letter addresses its recipient as "ለ …" ("to …") and opens its subject
+// with "ጉዳዩ፦" ("Subject:"). LMS has its own Recipient and Subject fields, so
+// those lead-in words are dropped from what goes there; the letter keeps them.
+const RECIPIENT_LEAD_IN = /^\s*ለ(?:\s+|$)/u;
+const SUBJECT_LEAD_IN = /^\s*ጉዳዩ\s*[፦፡:：\-–—]+\s*/u;
+
+/** Recipient for LMS: the letter's recipient without the leading "ለ". */
+export function lmsRecipientFromLetter(recipient: string): string {
+  return recipient.replace(RECIPIENT_LEAD_IN, "").trim();
+}
+
+/** Subject for LMS: the letter's subject without the leading "ጉዳዩ፦". */
+export function lmsSubjectFromLetter(subject: string): string {
+  return subject.replace(SUBJECT_LEAD_IN, "").trim();
+}
+
+/** LMS's value for a letter sent digitally (the other type is HARDCOPY). */
+export const LMS_DIGITAL_LETTER_TYPE = "DIGITAL";
+
+/**
+ * Only digital letters get the PDF attached in LMS; a hard-copy letter is
+ * delivered on paper, so it needs no attachment.
+ */
+export function lmsLetterTakesPdf(letterType: string): boolean {
+  return letterType.trim().toUpperCase() === LMS_DIGITAL_LETTER_TYPE;
+}
+
 /** Merges a saved document over defaults so older/incomplete formats stay valid. */
 export function normalizeLetterTemplate(
   saved: Partial<LetterTemplate> | null | undefined,
