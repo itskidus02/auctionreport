@@ -5,7 +5,18 @@ import {
   DEFAULT_CPO_LETTER_TEMPLATE,
   type CpoLetterTemplate,
 } from "@auctionreport/api/cpo-letter-template";
+import {
+  birrTextToAmharicWords,
+  birrToAmharicWords,
+  isBirrCurrency,
+  wordsAfterAmountChange,
+} from "@auctionreport/api/amharic-amount";
 import type { ForfeitedCpoListItem } from "@auctionreport/api/forfeited-cpos";
+import {
+  lmsLetterTakesPdf,
+  lmsRecipientFromLetter,
+  lmsSubjectFromLetter,
+} from "@auctionreport/api/letter-template";
 import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
 import { Button } from "@auctionreport/ui/components/button";
 import { Checkbox } from "@auctionreport/ui/components/checkbox";
@@ -40,6 +51,7 @@ import {
   Download,
   Hash,
   LoaderCircle,
+  Paperclip,
   Pencil,
   Printer,
   RotateCcw,
@@ -63,7 +75,11 @@ type CpoLetterLine = {
   issuerName: string;
   currency: string;
   amount: string;
+  /** The amount in Amharic words, shown in brackets after the figure. */
+  words: string;
 };
+
+type CpoLetterLineField = "lot" | "issuerName" | "currency" | "amount" | "words";
 
 export type CpoLetterValues = {
   date: string;
@@ -107,13 +123,15 @@ export function buildInitialCpoValues(
     branchBody: branchName,
     tenderNo,
     totalAmount: formatBirr(totalAmount),
-    totalWords: "",
+    // The bracket after the total holds it in words; filled in, still editable.
+    totalWords: birrToAmharicWords(totalAmount),
     lines: cpos.map((item) => ({
       id: item.id,
       lot: item.lot,
       issuerName: item.issuerName,
       currency: "ብር",
       amount: formatBirr(item.amount),
+      words: birrToAmharicWords(item.amount),
     })),
   };
 }
@@ -267,7 +285,7 @@ export function CpoLetterSheet({
   ) => void;
   onChangeLine?: (
     id: string,
-    key: "lot" | "issuerName" | "currency" | "amount",
+    key: CpoLetterLineField,
     value: string,
   ) => void;
   onTemplateChange?: (field: keyof CpoLetterTemplate, value: string) => void;
@@ -407,7 +425,20 @@ export function CpoLetterSheet({
                 before=""
                 after=""
               />
-              {segment("lineClose")}
+              {segment("lineClose")}{" "}
+              {"("}
+              <Blank
+                label={`Amount in words for ${line.lot}`}
+                value={line.words}
+                onChange={
+                  onChangeLine
+                    ? (value) => onChangeLine(line.id, "words", value)
+                    : undefined
+                }
+                before=""
+                after=""
+              />
+              {")"}
             </li>
           ))}
         </ul>
@@ -602,7 +633,18 @@ export function CpoLetterPrintDialog({
     key: K,
     value: CpoLetterValues[K],
   ) {
-    setValues((current) => ({ ...current, [key]: value }));
+    setValues((current) => {
+      const next = { ...current, [key]: value };
+      // Keep the words in step with the total, unless someone wrote their own.
+      if (key === "totalAmount") {
+        next.totalWords = wordsAfterAmountChange(
+          current.totalAmount,
+          current.totalWords,
+          String(value),
+        );
+      }
+      return next;
+    });
   }
 
   function setBranch(value: string) {
@@ -613,27 +655,52 @@ export function CpoLetterPrintDialog({
     }));
   }
 
-  function setLine(
-    id: string,
-    key: "lot" | "issuerName" | "currency" | "amount",
-    value: string,
-  ) {
+  function setLine(id: string, key: CpoLetterLineField, value: string) {
     setValues((current) => ({
       ...current,
-      lines: current.lines.map((line) =>
-        line.id === id ? { ...line, [key]: value } : line,
-      ),
+      lines: current.lines.map((line) => {
+        if (line.id !== id) return line;
+        const next = { ...line, [key]: value };
+        // Words are in birr: they follow the amount while the currency is birr
+        // and nobody has typed their own.
+        const autoWords = (item: CpoLetterLine) =>
+          isBirrCurrency(item.currency) ? birrTextToAmharicWords(item.amount) : "";
+        if ((key === "amount" || key === "currency") && line.words === autoWords(line)) {
+          next.words = autoWords(next);
+        }
+        return next;
+      }),
     }));
   }
 
+  // The LMS letter this dialog registered or found, so its PDF can be attached.
+  const [lmsLetter, setLmsLetter] = useState<{
+    id: number;
+    referenceNo: string;
+    takesPdf: boolean;
+  } | null>(null);
+  const [isAutoAttachPending, setIsAutoAttachPending] = useState(false);
+  const [isBuildingLmsPdf, setIsBuildingLmsPdf] = useState(false);
+  const [lmsAttachedName, setLmsAttachedName] = useState<string | null>(null);
+
   const registerLms = useMutation(
     trpc.lms.registerCpoLetter.mutationOptions({
-      onSuccess: (letter) => {
+      onSuccess: (letter, sent) => {
+        // Only a digital letter gets its PDF in LMS; hard copy goes on paper.
+        const takesPdf = lmsLetterTakesPdf(sent.letterType);
         setField("refNo", letter.referenceNo);
+        setLmsLetter({ id: letter.id, referenceNo: letter.referenceNo, takesPdf });
+        setLmsAttachedName(null);
+        // A new digital letter gets its PDF attached as soon as Ref No. shows
+        // on the sheet. A number that already existed may have its PDF
+        // already, so that one waits for "Attach to LMS".
+        setIsAutoAttachPending(takesPdf && letter.created);
         toast.success(
           letter.created
             ? `LMS number ${letter.referenceNo} registered`
-            : `These CPOs already have LMS number ${letter.referenceNo}`,
+            : takesPdf
+              ? `These CPOs already have LMS number ${letter.referenceNo}. Press Attach to LMS to add the PDF.`
+              : `These CPOs already have LMS number ${letter.referenceNo}`,
         );
       },
       onError: (error) => {
@@ -650,8 +717,9 @@ export function CpoLetterPrintDialog({
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
-  const recipientForLms = lmsRecipient ?? letterRecipient;
-  const subjectForLms = lmsSubject ?? template.subject;
+  // Filled in from the letter without its "ለ" and "ጉዳዩ፦" lead-ins.
+  const recipientForLms = lmsRecipient ?? lmsRecipientFromLetter(letterRecipient);
+  const subjectForLms = lmsSubject ?? lmsSubjectFromLetter(template.subject);
   const priorityForLms =
     lmsPriority ?? lmsOptionsQuery.data?.defaultPriority ?? "";
   const letterTypeForLms =
@@ -681,6 +749,18 @@ export function CpoLetterPrintDialog({
     });
   }
 
+  const attachLms = useMutation(
+    trpc.lms.attachBidLetterPdf.mutationOptions({
+      onSuccess: (attachment) => {
+        setLmsAttachedName(attachment.filename || "letter PDF");
+        toast.success("PDF attached to LMS");
+      },
+      onError: (error) => {
+        toast.error(error.message || "Could not attach the PDF to LMS");
+      },
+    }),
+  );
+
   function setTemplateField(key: keyof CpoLetterTemplate, value: string) {
     setTemplate((current) => ({ ...current, [key]: value }));
     setIsTemplateDirty(true);
@@ -689,6 +769,85 @@ export function CpoLetterPrintDialog({
   function handlePrint() {
     window.requestAnimationFrame(() => window.print());
   }
+
+  /** Renders the letter sheet (and the copy page, if chosen) into a PDF. */
+  async function renderLetterPdf(
+    imageFormat: "png" | "jpeg",
+    withCopy: boolean,
+  ): Promise<jsPDF | null> {
+    const sheet = pdfSheetRef.current;
+    if (!sheet) return null;
+    const options = {
+      backgroundColor: "#ffffff",
+      pixelRatio: 2,
+      cacheBust: true,
+      width: 794,
+      height: 1123,
+    };
+    const render = (node: HTMLElement) =>
+      imageFormat === "jpeg"
+        ? toJpeg(node, { ...options, quality: 0.92 })
+        : toPng(node, options);
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4",
+      compress: true,
+    });
+    const imageType = imageFormat === "jpeg" ? "JPEG" : "PNG";
+    pdf.addImage(await render(sheet), imageType, 0, 0, 210, 297, undefined, "FAST");
+    if (withCopy && copySheetRef.current) {
+      pdf.addPage("a4", "portrait");
+      pdf.addImage(
+        await render(copySheetRef.current),
+        imageType,
+        0,
+        0,
+        210,
+        297,
+        undefined,
+        "FAST",
+      );
+    }
+    return pdf;
+  }
+
+  async function handleAttachToLms() {
+    if (!lmsLetter?.takesPdf || attachLms.isPending || isBuildingLmsPdf) return;
+    if (values.refNo.trim() !== lmsLetter.referenceNo) {
+      toast.error(`Ref No. must be ${lmsLetter.referenceNo} before attaching to LMS`);
+      return;
+    }
+    setIsBuildingLmsPdf(true);
+    let pdfBase64: string;
+    try {
+      // JPEG pages keep the file small enough to send through our server.
+      const pdf = await renderLetterPdf("jpeg", false);
+      if (!pdf) return;
+      pdfBase64 = pdf.output("datauristring").split(",")[1] ?? "";
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not build the PDF");
+      return;
+    } finally {
+      setIsBuildingLmsPdf(false);
+    }
+    attachLms.mutate({ letterId: lmsLetter.id, pdfBase64 });
+  }
+
+  // Attach automatically once the new number is on the sheet, so the PDF
+  // that LMS gets shows its own reference number.
+  useEffect(() => {
+    if (!isAutoAttachPending || !lmsLetter || values.refNo !== lmsLetter.referenceNo) {
+      return;
+    }
+    setIsAutoAttachPending(false);
+    const frame = window.requestAnimationFrame(() => {
+      void handleAttachToLms();
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // handleAttachToLms reads the latest values when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAutoAttachPending, lmsLetter, values.refNo]);
 
   async function handleDownload(format: "pdf" | "jpg" | "png") {
     const sheet = pdfSheetRef.current;
@@ -703,26 +862,14 @@ export function CpoLetterPrintDialog({
         width: 794,
         height: 1123,
       };
-      const dataUrl =
-        format === "jpg"
-          ? await toJpeg(sheet, { ...options, quality: 0.95 })
-          : await toPng(sheet, options);
-
       if (format === "pdf") {
-        const pdf = new jsPDF({
-          orientation: "portrait",
-          unit: "mm",
-          format: "a4",
-          compress: true,
-        });
-        pdf.addImage(dataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
-        if (printWithCopy && copySheetRef.current) {
-          const copyDataUrl = await toPng(copySheetRef.current, options);
-          pdf.addPage("a4", "portrait");
-          pdf.addImage(copyDataUrl, "PNG", 0, 0, 210, 297, undefined, "FAST");
-        }
-        pdf.save("forfeited-cpo-letter.pdf");
+        const pdf = await renderLetterPdf("png", printWithCopy);
+        pdf?.save("forfeited-cpo-letter.pdf");
       } else {
+        const dataUrl =
+          format === "jpg"
+            ? await toJpeg(sheet, { ...options, quality: 0.95 })
+            : await toPng(sheet, options);
         const link = document.createElement("a");
         link.href = dataUrl;
         link.download = `forfeited-cpo-letter.${format}`;
@@ -1010,6 +1157,32 @@ export function CpoLetterPrintDialog({
                     </Button>
                   </div>
                 </div>
+                {lmsLetter?.takesPdf ? (
+                  <div className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-body-s" role="status">
+                      {isBuildingLmsPdf || attachLms.isPending
+                        ? `Attaching the PDF to ${lmsLetter.referenceNo}…`
+                        : lmsAttachedName
+                          ? `PDF attached to ${lmsLetter.referenceNo} in LMS.`
+                          : attachLms.isError
+                            ? `The PDF did not reach LMS. Press Attach to LMS to try again.`
+                            : `${lmsLetter.referenceNo} has no PDF from this screen yet.`}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void handleAttachToLms()}
+                      disabled={isBuildingLmsPdf || attachLms.isPending}
+                    >
+                      {isBuildingLmsPdf || attachLms.isPending ? (
+                        <LoaderCircle className="animate-spin" />
+                      ) : (
+                        <Paperclip />
+                      )}
+                      {lmsAttachedName ? "Attach again" : "Attach to LMS"}
+                    </Button>
+                  </div>
+                ) : null}
                 <p className="text-body-xxs text-muted-foreground">
                   LMS sets the department, today&apos;s date and the first
                   status.
