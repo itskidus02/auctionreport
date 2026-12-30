@@ -2,7 +2,7 @@
 
 import type { BidDocumentBatchListItem } from "@auctionreport/api/bid-document-batches";
 import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
-import { birrToAmharicWords, birrTextToAmharicWords } from "@auctionreport/api/amharic-amount";
+import { birrToAmharicWords, wordsAfterAmountChange } from "@auctionreport/api/amharic-amount";
 import {
   DEFAULT_LETTER_TEMPLATE,
   LETTER_TEMPLATE_FIELDS,
@@ -67,7 +67,11 @@ type LetterLine = {
   id: string;
   name: string;
   amount: string;
+  /** The amount in Amharic words, shown in brackets after the figure. */
+  words: string;
 };
+
+type LetterLineField = "name" | "amount" | "words";
 
 export type LetterValues = {
   date: string;
@@ -132,6 +136,7 @@ export function buildInitialValues(
       id: batch.id,
       name: batch.name,
       amount: formatBirr(batch.revenue),
+      words: birrToAmharicWords(batch.revenue),
     })),
   };
 }
@@ -287,7 +292,7 @@ export function LetterSheet({
   values: LetterValues;
   template?: LetterTemplate;
   onChange?: <K extends keyof LetterValues>(key: K, value: LetterValues[K]) => void;
-  onChangeLine?: (id: string, key: "name" | "amount", value: string) => void;
+  onChangeLine?: (id: string, key: LetterLineField, value: string) => void;
   onTemplateChange?: (field: keyof LetterTemplate, value: string) => void;
   showStamp?: boolean;
   hideLetterhead?: boolean;
@@ -418,7 +423,20 @@ export function LetterSheet({
                 before=""
                 after=""
               />{" "}
-              {segment("lineClose")}
+              {segment("lineClose")}{" "}
+              {"("}
+              <Blank
+                label={`Revenue in words for ${line.name}`}
+                value={line.words}
+                onChange={
+                  onChangeLine
+                    ? (value) => onChangeLine(line.id, "words", value)
+                    : undefined
+                }
+                before=""
+                after=""
+              />
+              {")"}
             </li>
           ))}
         </ul>
@@ -622,11 +640,12 @@ export function LetterPrintDialog({
     setValues((current) => {
       const next = { ...current, [key]: value };
       // Keep the words in step with the total, unless someone wrote their own.
-      if (
-        key === "totalAmount" &&
-        current.totalWords === birrTextToAmharicWords(current.totalAmount)
-      ) {
-        next.totalWords = birrTextToAmharicWords(String(value));
+      if (key === "totalAmount") {
+        next.totalWords = wordsAfterAmountChange(
+          current.totalAmount,
+          current.totalWords,
+          String(value),
+        );
       }
       return next;
     });
@@ -640,12 +659,18 @@ export function LetterPrintDialog({
     }));
   }
 
-  function setLine(id: string, key: "name" | "amount", value: string) {
+  function setLine(id: string, key: LetterLineField, value: string) {
     setValues((current) => ({
       ...current,
-      lines: current.lines.map((line) =>
-        line.id === id ? { ...line, [key]: value } : line,
-      ),
+      lines: current.lines.map((line) => {
+        if (line.id !== id) return line;
+        const next = { ...line, [key]: value };
+        // Keep the words in step with the amount, unless someone wrote their own.
+        if (key === "amount") {
+          next.words = wordsAfterAmountChange(line.amount, line.words, value);
+        }
+        return next;
+      }),
     }));
   }
 

@@ -71,3 +71,17 @@ export function birrTextToAmharicWords(text: string): string {
   if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return "";
   return birrToAmharicWords(Number(cleaned));
 }
+
+/**
+ * The words to show after an amount changes: they follow the new amount while
+ * they still match the old one, and stay as typed once someone wrote their own.
+ */
+export function wordsAfterAmountChange(
+  previousAmount: string,
+  previousWords: string,
+  nextAmount: string,
+): string {
+  return previousWords === birrTextToAmharicWords(previousAmount)
+    ? birrTextToAmharicWords(nextAmount)
+    : previousWords;
+}

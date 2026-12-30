@@ -4,6 +4,7 @@ import {
   birrTextToAmharicWords,
   birrToAmharicWords,
   integerToAmharicWords,
+  wordsAfterAmountChange,
 } from "../src/amharic-amount";
 
 describe("integerToAmharicWords", () => {
@@ -81,5 +82,24 @@ describe("birrTextToAmharicWords", () => {
     expect(birrTextToAmharicWords("")).toBe("");
     expect(birrTextToAmharicWords("about 6000")).toBe("");
     expect(birrTextToAmharicWords("6.123")).toBe("");
+  });
+});
+
+describe("wordsAfterAmountChange", () => {
+  test("filled-in words follow the new amount", () => {
+    expect(wordsAfterAmountChange("6,100", "ስድስት ሺህ አንድ መቶ ብር", "6,200")).toBe(
+      "ስድስት ሺህ ሁለት መቶ ብር",
+    );
+  });
+
+  test("words someone typed stay as typed", () => {
+    expect(wordsAfterAmountChange("6,100", "ስድስት ሺህ መቶ ብር ብቻ", "6,200")).toBe(
+      "ስድስት ሺህ መቶ ብር ብቻ",
+    );
+  });
+
+  test("an amount that isn't a number leaves the words empty until it is", () => {
+    expect(wordsAfterAmountChange("6,100", "ስድስት ሺህ አንድ መቶ ብር", "6,1x")).toBe("");
+    expect(wordsAfterAmountChange("6,1x", "", "6,150")).toBe("ስድስት ሺህ አንድ መቶ ሃምሳ ብር");
   });
 });
