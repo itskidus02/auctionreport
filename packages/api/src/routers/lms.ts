@@ -5,11 +5,14 @@ import { z } from "zod";
 import { BID_DOCUMENT_BATCHES_COLLECTION } from "../bid-document-batches";
 import { permissionProcedure, router } from "../index";
 import {
+  attachLmsLetterPdf,
   bidLetterExternalId,
+  decodeLetterPdf,
   getLmsConfig,
   getLmsOptions,
   LmsError,
   listLmsPeople,
+  MAX_LETTER_PDF_BYTES,
   registerLmsOutgoingLetter,
 } from "../lms";
 
@@ -43,6 +46,15 @@ const registerInput = z.object({
   priority: z.string().trim().min(1).max(20),
   letterType: z.string().trim().min(1).max(20),
   batchIds: z.array(z.string().trim().min(1).max(64)).min(1).max(500),
+});
+
+const attachInput = z.object({
+  letterId: z.number().int().positive(),
+  // Base64 grows by a third; leave room for a data: prefix.
+  pdfBase64: z
+    .string()
+    .min(8)
+    .max(Math.ceil((MAX_LETTER_PDF_BYTES * 4) / 3) + 100, "The PDF is too large to attach"),
 });
 
 export const lmsRouter = router({
@@ -101,6 +113,22 @@ export const lmsRouter = router({
           letterType: input.letterType,
           externalId: bidLetterExternalId(input.batchIds),
         });
+      } catch (error) {
+        throw toTrpcError(error);
+      }
+    }),
+
+  /**
+   * Attaches the letter PDF to the LMS letter. The browser builds the PDF;
+   * this server holds the key and forwards it.
+   */
+  attachBidLetterPdf: permissionProcedure("create")
+    .input(attachInput)
+    .mutation(async ({ input }) => {
+      const config = requireConfig();
+      try {
+        const pdf = decodeLetterPdf(input.pdfBase64);
+        return await attachLmsLetterPdf(config, { letterId: input.letterId, pdf });
       } catch (error) {
         throw toTrpcError(error);
       }
