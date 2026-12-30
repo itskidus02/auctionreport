@@ -93,6 +93,17 @@ export function lmsSubjectFromLetter(subject: string): string {
   return subject.replace(SUBJECT_LEAD_IN, "").trim();
 }
 
+/** LMS's value for a letter sent digitally (the other type is HARDCOPY). */
+export const LMS_DIGITAL_LETTER_TYPE = "DIGITAL";
+
+/**
+ * Only digital letters get the PDF attached in LMS; a hard-copy letter is
+ * delivered on paper, so it needs no attachment.
+ */
+export function lmsLetterTakesPdf(letterType: string): boolean {
+  return letterType.trim().toUpperCase() === LMS_DIGITAL_LETTER_TYPE;
+}
+
 /** Merges a saved document over defaults so older/incomplete formats stay valid. */
 export function normalizeLetterTemplate(
   saved: Partial<LetterTemplate> | null | undefined,
