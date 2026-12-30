@@ -5,6 +5,8 @@ import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
 import {
   DEFAULT_LETTER_TEMPLATE,
   LETTER_TEMPLATE_FIELDS,
+  lmsRecipientFromLetter,
+  lmsSubjectFromLetter,
   type LetterTemplate,
 } from "@auctionreport/api/letter-template";
 import { Button } from "@auctionreport/ui/components/button";
@@ -669,10 +671,7 @@ export function LetterPrintDialog({
     trpc.lms.attachBidLetterPdf.mutationOptions({
       onSuccess: (attachment) => {
         setLmsAttachedName(attachment.filename || "letter PDF");
-        const updated = attachment.updatedFields.length
-          ? ` and updated ${attachment.updatedFields.join(" and ")}`
-          : "";
-        toast.success(`PDF attached to LMS${updated}`);
+        toast.success("PDF attached to LMS");
       },
       onError: (error) => {
         toast.error(error.message || "Could not attach the PDF to LMS");
@@ -688,8 +687,9 @@ export function LetterPrintDialog({
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
-  const recipientForLms = lmsRecipient ?? letterRecipient;
-  const subjectForLms = lmsSubject ?? template.subject;
+  // Filled in from the letter without its "ለ" and "ጉዳዩ፦" lead-ins.
+  const recipientForLms = lmsRecipient ?? lmsRecipientFromLetter(letterRecipient);
+  const subjectForLms = lmsSubject ?? lmsSubjectFromLetter(template.subject);
   const priorityForLms = lmsPriority ?? lmsOptionsQuery.data?.defaultPriority ?? "";
   const letterTypeForLms =
     lmsLetterType ?? lmsOptionsQuery.data?.defaultLetterType ?? "";
@@ -790,12 +790,7 @@ export function LetterPrintDialog({
     } finally {
       setIsBuildingLmsPdf(false);
     }
-    attachLms.mutate({
-      letterId: lmsLetter.id,
-      pdfBase64,
-      subject: subjectForLms,
-      recipient: recipientForLms,
-    });
+    attachLms.mutate({ letterId: lmsLetter.id, pdfBase64 });
   }
 
   // Attach automatically once the new number is on the sheet, so the PDF
@@ -1141,8 +1136,6 @@ export function LetterPrintDialog({
                 ) : null}
                 <p className="text-body-xxs text-muted-foreground">
                   LMS sets the department, today&apos;s date and the first status.
-                  The PDF also sends the current recipient and subject, so LMS
-                  updates them if you changed them.
                 </p>
               </div>
             ) : null}

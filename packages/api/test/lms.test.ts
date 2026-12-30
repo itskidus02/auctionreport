@@ -245,32 +245,14 @@ describe("decodeLetterPdf", () => {
 });
 
 describe("attachLmsLetterPdf", () => {
-  test("posts the PDF with subject and recipient as multipart form data", async () => {
+  test("posts the PDF as multipart form data", async () => {
     const calls: Call[] = [];
     const result = await attachLmsLetterPdf(
       config,
-      { letterId: 9, pdf: PDF_BYTES, subject: " New subject ", recipient: "Customs, Bole" },
-      fakeFetch(
-        201,
-        {
-          id: 4,
-          filename: "AE-FIN-0001-26.pdf",
-          size: PDF_BYTES.byteLength,
-          subject: "New subject",
-          recipient: "Customs, Bole",
-          updated_fields: ["subject"],
-        },
-        calls,
-      ),
+      { letterId: 9, pdf: PDF_BYTES },
+      fakeFetch(201, { id: 4, filename: "AE-FIN-0001-26.pdf", size: PDF_BYTES.byteLength }, calls),
     );
-    expect(result).toEqual({
-      id: 4,
-      filename: "AE-FIN-0001-26.pdf",
-      size: PDF_BYTES.byteLength,
-      subject: "New subject",
-      recipient: "Customs, Bole",
-      updatedFields: ["subject"],
-    });
+    expect(result).toEqual({ id: 4, filename: "AE-FIN-0001-26.pdf", size: PDF_BYTES.byteLength });
     const call = calls[0]!;
     expect(call.url).toBe("https://lms.example.com/api/v1/letters/9/attachments/");
     expect(call.init.method).toBe("POST");
@@ -278,23 +260,10 @@ describe("attachLmsLetterPdf", () => {
     expect(headers.Authorization).toBe("Bearer lms_test-key");
     expect(headers["Content-Type"]).toBeUndefined();
     const form = call.init.body as FormData;
-    expect(form.get("subject")).toBe("New subject");
-    expect(form.get("recipient")).toBe("Customs, Bole");
+    expect([...form.keys()]).toEqual(["file"]);
     const file = form.get("file") as File;
     expect(file.type).toBe("application/pdf");
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(PDF_BYTES);
-  });
-
-  test("leaves out an empty subject or recipient", async () => {
-    const calls: Call[] = [];
-    await attachLmsLetterPdf(
-      config,
-      { letterId: 9, pdf: PDF_BYTES, subject: "  " },
-      fakeFetch(201, { id: 4 }, calls),
-    );
-    const form = calls[0]!.init.body as FormData;
-    expect(form.has("subject")).toBe(false);
-    expect(form.has("recipient")).toBe(false);
   });
 
   test("a letter LMS doesn't know is rejected with its message", async () => {

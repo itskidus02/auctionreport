@@ -58,9 +58,6 @@ export type LmsAttachment = {
   id: number;
   filename: string;
   size: number;
-  subject: string;
-  recipient: string;
-  updatedFields: string[];
 };
 
 /** Decodes base64 and checks that it really is a PDF within the size limit. */
@@ -239,18 +236,12 @@ export async function registerLmsOutgoingLetter(
   return { id: body.id, referenceNo: body.reference_no, created: body.created === true };
 }
 
-/**
- * Attaches the letter PDF to a letter this key registered. Subject and
- * recipient go along so LMS updates them if they changed after the number
- * was given.
- */
+/** Attaches the letter PDF to a letter this key registered. */
 export async function attachLmsLetterPdf(
   config: LmsConfig,
   attachment: {
     letterId: number;
     pdf: Uint8Array;
-    subject?: string;
-    recipient?: string;
   },
   fetchImpl: typeof fetch = fetch,
 ): Promise<LmsAttachment> {
@@ -260,8 +251,6 @@ export async function attachLmsLetterPdf(
     new Blob([attachment.pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }),
     "letter.pdf",
   );
-  if (attachment.subject?.trim()) form.append("subject", attachment.subject.trim());
-  if (attachment.recipient?.trim()) form.append("recipient", attachment.recipient.trim());
 
   const { body } = await lmsFetch(
     config,
@@ -276,10 +265,5 @@ export async function attachLmsLetterPdf(
     id: body.id,
     filename: typeof body.filename === "string" ? body.filename : "",
     size: typeof body.size === "number" ? body.size : attachment.pdf.byteLength,
-    subject: typeof body.subject === "string" ? body.subject : "",
-    recipient: typeof body.recipient === "string" ? body.recipient : "",
-    updatedFields: Array.isArray(body.updated_fields)
-      ? body.updated_fields.filter((field): field is string => typeof field === "string")
-      : [],
   };
 }

@@ -55,8 +55,6 @@ const attachInput = z.object({
     .string()
     .min(8)
     .max(Math.ceil((MAX_LETTER_PDF_BYTES * 4) / 3) + 100, "The PDF is too large to attach"),
-  subject: z.string().trim().min(1, "Subject is required").max(300),
-  recipient: z.string().trim().min(1, "Recipient is required").max(200),
 });
 
 export const lmsRouter = router({
@@ -130,12 +128,7 @@ export const lmsRouter = router({
       const config = requireConfig();
       try {
         const pdf = decodeLetterPdf(input.pdfBase64);
-        return await attachLmsLetterPdf(config, {
-          letterId: input.letterId,
-          pdf,
-          subject: input.subject,
-          recipient: input.recipient,
-        });
+        return await attachLmsLetterPdf(config, { letterId: input.letterId, pdf });
       } catch (error) {
         throw toTrpcError(error);
       }
