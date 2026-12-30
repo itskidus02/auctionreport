@@ -3,9 +3,11 @@ import { ObjectId } from "mongodb";
 import { z } from "zod";
 
 import { BID_DOCUMENT_BATCHES_COLLECTION } from "../bid-document-batches";
+import { FORFEITED_CPOS_COLLECTION } from "../forfeited-cpos";
 import { permissionProcedure, router } from "../index";
 import {
   bidLetterExternalId,
+  cpoLetterExternalId,
   getLmsConfig,
   getLmsOptions,
   LmsError,
@@ -43,6 +45,16 @@ const registerInput = z.object({
   priority: z.string().trim().min(1).max(20),
   letterType: z.string().trim().min(1).max(20),
   batchIds: z.array(z.string().trim().min(1).max(64)).min(1).max(500),
+});
+
+const registerCpoInput = z.object({
+  recipient: z.string().trim().min(1, "Recipient is required").max(200),
+  attentionTo: z.string().trim().max(200).default(""),
+  subject: z.string().trim().min(1, "Subject is required").max(300),
+  assignedPersonId: z.number().int().positive(),
+  priority: z.string().trim().min(1).max(20),
+  letterType: z.string().trim().min(1).max(20),
+  cpoIds: z.array(z.string().trim().min(1).max(64)).min(1).max(500),
 });
 
 export const lmsRouter = router({
@@ -100,6 +112,42 @@ export const lmsRouter = router({
           priority: input.priority,
           letterType: input.letterType,
           externalId: bidLetterExternalId(input.batchIds),
+        });
+      } catch (error) {
+        throw toTrpcError(error);
+      }
+    }),
+
+  registerCpoLetter: permissionProcedure("create")
+    .input(registerCpoInput)
+    .mutation(async ({ ctx, input }) => {
+      const config = requireConfig();
+
+      // Every new set of CPO ids uses up a real LMS number, so only
+      // forfeited CPO records that exist may be registered.
+      const uniqueIds = [...new Set(input.cpoIds)];
+      if (!uniqueIds.every((id) => ObjectId.isValid(id))) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "CPO is invalid" });
+      }
+      const found = await ctx.db
+        .collection(FORFEITED_CPOS_COLLECTION)
+        .countDocuments({ _id: { $in: uniqueIds.map((id) => new ObjectId(id)) } });
+      if (found !== uniqueIds.length) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "One or more CPOs were not found",
+        });
+      }
+
+      try {
+        return await registerLmsOutgoingLetter(config, {
+          recipient: input.recipient,
+          attentionTo: input.attentionTo,
+          subject: input.subject,
+          assignedPersonId: input.assignedPersonId,
+          priority: input.priority,
+          letterType: input.letterType,
+          externalId: cpoLetterExternalId(input.cpoIds),
         });
       } catch (error) {
         throw toTrpcError(error);

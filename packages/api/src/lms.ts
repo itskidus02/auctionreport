@@ -65,6 +65,16 @@ export function bidLetterExternalId(batchIds: string[]): string {
   return `bid-letter:${digest.slice(0, 40)}`;
 }
 
+/**
+ * A stable id for "this set of forfeited CPOs", so asking again for the same
+ * letter returns the same LMS number instead of using up a new one.
+ */
+export function cpoLetterExternalId(cpoIds: string[]): string {
+  const sorted = [...new Set(cpoIds)].sort();
+  const digest = createHash("sha256").update(sorted.join(",")).digest("hex");
+  return `cpo-letter:${digest.slice(0, 40)}`;
+}
+
 async function lmsFetch(
   config: LmsConfig,
   path: string,
