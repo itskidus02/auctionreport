@@ -2,6 +2,7 @@
 
 import type { BidDocumentBatchListItem } from "@auctionreport/api/bid-document-batches";
 import type { ProductOwnerListItem } from "@auctionreport/api/product-owners";
+import { birrToAmharicWords, birrTextToAmharicWords } from "@auctionreport/api/amharic-amount";
 import {
   DEFAULT_LETTER_TEMPLATE,
   LETTER_TEMPLATE_FIELDS,
@@ -125,7 +126,8 @@ export function buildInitialValues(
     tenderNo,
     documentNo: String(batches.length),
     totalAmount: formatBirr(totalRevenue),
-    totalWords: "",
+    // The bracket after the total holds it in words; filled in, still editable.
+    totalWords: birrToAmharicWords(totalRevenue),
     lines: batches.map((batch) => ({
       id: batch.id,
       name: batch.name,
@@ -617,7 +619,17 @@ export function LetterPrintDialog({
     key: K,
     value: LetterValues[K],
   ) {
-    setValues((current) => ({ ...current, [key]: value }));
+    setValues((current) => {
+      const next = { ...current, [key]: value };
+      // Keep the words in step with the total, unless someone wrote their own.
+      if (
+        key === "totalAmount" &&
+        current.totalWords === birrTextToAmharicWords(current.totalAmount)
+      ) {
+        next.totalWords = birrTextToAmharicWords(String(value));
+      }
+      return next;
+    });
   }
 
   function setBranch(value: string) {
