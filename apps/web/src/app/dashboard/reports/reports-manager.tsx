@@ -85,6 +85,7 @@ import { useTRPC } from "@/utils/trpc";
 
 import { FintrackIcon } from "@/components/fintrack-icon";
 import { BidDocumentManager } from "./bid-document-manager";
+import { ForfeitedCpoManager } from "./forfeited-cpo-manager";
 import { CsvImportDialog } from "./csv-import-dialog";
 import { DeleteBatchesDialog } from "./delete-batches-dialog";
 import { VisualizedData } from "./visualized-data";
@@ -1218,6 +1219,7 @@ export function ReportsManager({
         <TabsTrigger value="bidDocument">
           {canManage ? "Bid document batches" : "Bid document revenue"}
         </TabsTrigger>
+        <TabsTrigger value="forfeitedCpo">Forfeited CPO</TabsTrigger>
         {showVisualized ? (
           <TabsTrigger value="visualized">Visualized data</TabsTrigger>
         ) : null}
@@ -1582,6 +1584,16 @@ export function ReportsManager({
 
       <TabsContent value="bidDocument" className="mt-4">
         <BidDocumentManager
+          canCreate={canCreate}
+          canRead={canRead}
+          canUpdate={canUpdate}
+          canDelete={canDelete}
+          mode={mode}
+        />
+      </TabsContent>
+
+      <TabsContent value="forfeitedCpo" className="mt-4">
+        <ForfeitedCpoManager
           canCreate={canCreate}
           canRead={canRead}
           canUpdate={canUpdate}
