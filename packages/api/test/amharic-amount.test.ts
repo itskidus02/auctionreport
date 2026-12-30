@@ -4,6 +4,7 @@ import {
   birrTextToAmharicWords,
   birrToAmharicWords,
   integerToAmharicWords,
+  isBirrCurrency,
   wordsAfterAmountChange,
 } from "../src/amharic-amount";
 
@@ -101,5 +102,19 @@ describe("wordsAfterAmountChange", () => {
   test("an amount that isn't a number leaves the words empty until it is", () => {
     expect(wordsAfterAmountChange("6,100", "ስድስት ሺህ አንድ መቶ ብር", "6,1x")).toBe("");
     expect(wordsAfterAmountChange("6,1x", "", "6,150")).toBe("ስድስት ሺህ አንድ መቶ ሃምሳ ብር");
+  });
+});
+
+describe("isBirrCurrency", () => {
+  test("birr in any of its usual spellings", () => {
+    for (const currency of ["ብር", " ብር ", "ETB", "etb", "Birr", ""]) {
+      expect(isBirrCurrency(currency)).toBe(true);
+    }
+  });
+
+  test("other currencies", () => {
+    for (const currency of ["USD", "ዶላር", "EUR"]) {
+      expect(isBirrCurrency(currency)).toBe(false);
+    }
   });
 });

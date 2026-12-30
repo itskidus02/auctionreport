@@ -85,3 +85,11 @@ export function wordsAfterAmountChange(
     ? birrTextToAmharicWords(nextAmount)
     : previousWords;
 }
+
+/**
+ * The words are written in birr, so only a birr amount gets them filled in.
+ * An empty currency counts as birr, the letter's default.
+ */
+export function isBirrCurrency(currency: string): boolean {
+  return ["", "ብር", "etb", "birr"].includes(currency.trim().toLowerCase());
+}
